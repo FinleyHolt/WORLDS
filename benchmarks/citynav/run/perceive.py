@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
     from benchmarks.citynav.run.config import RunConfig
     from benchmarks.citynav.run.episode_setup import EpisodeState
-    from benchmarks.citynav.run.pass_sweep import StopClock
     from worlds.search.feature_tour import FeatureTour
 
 log = logging.getLogger(__name__)
@@ -70,7 +69,6 @@ def perceive_stops(
     feature_tour: FeatureTour,
     first_cursor: int,
     first_step: int,
-    clock: StopClock,
     pass_idx: int,
 ) -> PassPerception:
     """Phase A over the tour's stops from ``first_cursor`` on: place, render,
@@ -82,14 +80,14 @@ def perceive_stops(
         first_cursor=first_cursor, first_step=first_step,
     )
     observations = render_stops(
-        frames, cfg=cfg, episode=episode, tile_frame=tile_frame, clock=clock, pass_idx=pass_idx
+        frames, cfg=cfg, episode=episode, tile_frame=tile_frame, pass_idx=pass_idx
     )
     detections = segment_stops(
-        frames, observations, perception=perception, clock=clock, pass_idx=pass_idx
+        frames, observations, perception=perception, pass_idx=pass_idx
     )
     fold_stops(
         frames, observations, detections, state=state,
-        search_loop=search_loop, clock=clock,
+        search_loop=search_loop,
     )
     log.info(
         "perception pass=%d: %d stops in %.1fs",
@@ -154,7 +152,6 @@ def render_stops(
     cfg: RunConfig,
     episode: CityNavEpisode,
     tile_frame,
-    clock: StopClock,
     pass_idx: int,
 ) -> list[Any]:
     """A2: each frame's north-up ortho crop; the frame's heading stays on
@@ -162,7 +159,6 @@ def render_stops(
     t_render_start = time.perf_counter()
     observations: list[Any] = []
     for frame in frames:
-        t0 = time.perf_counter()
         try:
             obs = crop_observation(
                 frame.pose_xy,
@@ -175,7 +171,6 @@ def render_stops(
         except BLOCK_ASSET_FAULTS as exc:
             raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
         observations.append(obs)
-        clock.spent(frame.cursor, "render", t0)
     log.info(
         "phase_a round=%d: ortho render n=%d wall=%.2fs",
         pass_idx,
@@ -190,7 +185,6 @@ def segment_stops(
     observations: list[Any],
     *,
     perception,
-    clock: StopClock,
     pass_idx: int,
 ) -> list[list]:
     """A3: one stateless ``/segment`` call per frame, in sequence (the client
@@ -198,10 +192,8 @@ def segment_stops(
     the world-space tracker's."""
     t_detect_start = time.perf_counter()
     detections_per_frame: list[list] = []
-    for obs, frame in zip(observations, frames):
-        t0 = time.perf_counter()
+    for obs in observations:
         detections_per_frame.append(perception.detect(obs))
-        clock.spent(frame.cursor, "segment", t0)
     log.info(
         "phase_a round=%d: sequential detect n=%d wall=%.2fs total_dets=%d",
         pass_idx,
@@ -219,7 +211,6 @@ def fold_stops(
     *,
     state: EpisodeState,
     search_loop,
-    clock: StopClock,
 ) -> None:
     """A4: each frame's masks projected onto the grid and folded into G
     (``SearchLoop.update_perception``), in order: each fold reads the graph
@@ -229,13 +220,10 @@ def fold_stops(
         state.altitude_m = frame.altitude_m
         state.heading_deg = frame.yaw_deg
 
-        t0 = time.perf_counter()
         tracked_projections = project_and_stamp_ortho_detections(
             detections,
             rgb=obs.rgb,
         )
-        clock.spent(frame.cursor, "project", t0)
-        t0 = time.perf_counter()
         search_loop.update_perception(
             step_idx=frame.step_idx,
             pose_xy=state.pose_xy,
@@ -244,5 +232,4 @@ def fold_stops(
             frame_rgb=np.asarray(obs.rgb),
             view_corners=obs.ortho_view_corners_xy,
         )
-        clock.spent(frame.cursor, "fold", t0)
         state.belief_snapshot = search_loop.snapshot()

@@ -40,36 +40,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-#: Where a stop's wall goes, in the order the sweep spends it. One log line
-#: per stop names each, and the sweep's last line sums them.
-STOP_PHASES: tuple[str, ...] = ("render", "segment", "project", "fold", "examine")
-
-
-class StopClock:
-    """Per-stop phase seconds, keyed by tour cursor (one accumulator per
-    phase, since Phase A batches each phase across stops)."""
-
-    def __init__(self) -> None:
-        self._by_stop: dict[int, dict[str, float]] = {}
-
-    def spent(self, cursor: int, phase: str, t0: float) -> None:
-        """Charge the wall since ``t0`` to ``phase`` of the stop at ``cursor``."""
-        acc = self._by_stop.setdefault(cursor, dict.fromkeys(STOP_PHASES, 0.0))
-        acc[phase] += time.perf_counter() - t0
-
-    def line(self, cursor: int) -> str:
-        """The stop's phases, as its log line names them."""
-        return " ".join(f"{k}={v:.2f}" for k, v in self._by_stop[cursor].items())
-
-    def sums(self) -> dict[str, float]:
-        """Each phase summed over every stop, as the sweep's closing log line
-        prints them."""
-        return {
-            k: round(sum(acc[k] for acc in self._by_stop.values()), 3)
-            for k in STOP_PHASES
-        }
-
-
 def run_pass_sweep(
     *,
     cfg: RunConfig,
@@ -92,7 +62,6 @@ def run_pass_sweep(
     """
     workdir_env = os.environ["SEARCH_COMPILE_WORKDIR"]
     sweep_t0 = time.perf_counter()
-    clock = StopClock()
     first_cursor = 0
     frame_counter = 0
     pass_idx = 0
@@ -108,7 +77,6 @@ def run_pass_sweep(
             feature_tour=feature_tour,
             first_cursor=first_cursor,
             first_step=frame_counter,
-            clock=clock,
             pass_idx=pass_idx,
         )
         frame_counter += len(perceived.frames)
@@ -118,7 +86,6 @@ def run_pass_sweep(
             feature_tour=feature_tour,
             perceived=perceived,
             operator_intel=episode.description,
-            clock=clock,
             deadline_s=float(cfg.stop_round_deadline_s),
             pass_idx=pass_idx,
         )
@@ -143,12 +110,10 @@ def run_pass_sweep(
         )
         pass_idx += 1
 
-    phase_s = clock.sums()
     log.info(
-        "sweep: %.1fs over %d pass(es), %d stops; %s",
+        "sweep: %.1fs over %d pass(es), %d stops",
         time.perf_counter() - sweep_t0,
         pass_idx + 1,
         frame_counter,
-        " ".join(f"{k}={v:.2f}" for k, v in phase_s.items()),
     )
     return late_results
