@@ -76,8 +76,8 @@ _INTEL_PREAMBLE = """\
 Stage 1 of 3: INTERPRET.
 
 Goal: produce a rough plan of what the operator wants and which visual
-classes the open-vocabulary segmentation model should segment over the
-tile. The instruction names exactly one region the drone is looking
+classes the open-vocabulary segmentation model should segment at every
+tour stop. The instruction names exactly one region the drone is looking
 for; every qualifier ("across from X", "off Y road", "on the corner")
 describes WHERE that region sits, not a separate region.
 
@@ -140,11 +140,12 @@ Reply with a JSON object holding these fields:
 
   sam_concepts
     Visual classes the open-vocabulary instance-segmentation model
-    should segment over the tile, each tagged with a role. Each
+    should segment at every tour stop, each tagged with a role. Each
     entry is ``{"class": <phrase>, "role": "target"|"anchor"}``.
-    Classes from every reasoner are pooled and the segmenter
-    runs once over the union. Leave empty only when the goal is a
-    pure named-landmark lookup that segmentation cannot help with.
+    Classes from every reasoner are pooled and the segmenter is
+    prompted with the union at every stop. Leave empty only when the
+    goal is a pure named-landmark lookup that segmentation cannot help
+    with.
 
     Decomposition rule for perception.
     Each perceivable thing the operator names becomes its own
@@ -369,7 +370,7 @@ instructions resolve in two waves.
 If a text query returns nothing, read its note row: ``tokens_matching_nothing``
 names the words no feature carries. Drop those words and search once
 more, or constrain spatially against a grounded anchor. A note that
-no one feature carries every word asks you to search the words
+says no one feature carries every word asks you to search the words
 separately; one that says the other filters emptied the result asks you
 to relax them. Do NOT keep
 trying cosmetic variants past that one retry; the tile probably does
@@ -494,11 +495,11 @@ preflight every node is ``prior`` (no detections yet), so preflight
 binds the best map feature and the runtime per-stop round re-binds to
 the object's detection once the drone observes it.
 
-When the TARGET binding is ``unresolved`` (you cannot pick a single
-SAM mask as THE target), just mark it unresolved with a short
-narrative reason. Your job in this receipt is the anchors; the
-⟦runtime per-stop examiner picks|stop rounds pick⟧ the target against live perception
-evidence once the drone reaches each candidate stop.
+When the TARGET binding is ``unresolved`` (no map feature fits the
+target), just mark it unresolved with a short narrative reason. Your
+job in this receipt is the anchors; the stop rounds and the Judge pick
+the target against live perception evidence once the drone reaches
+each candidate stop.
 
 Listing an anchor as "unresolved" is the supported exit when the tile
 does not contain a feature matching that anchor name. It does not fail
@@ -598,8 +599,8 @@ sam_concepts. A segmentation class with no map feature at preflight goes
 in unresolved_bindings ('segmentation class; observed at the stops').
 {expected_anchors_block}
 
-Feature ids you grounded in Stage 2 (use only these as
-``feature_id`` values inside ``resolved_bindings.candidates``):
+Feature ids you grounded in Stage 2 (use only these as ``feature_id``,
+``referent_fid`` and ``target_fid`` values):
 {grounded_ids_block}
 """
 
@@ -960,7 +961,9 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "Feature_id the leaf grounds against (roads_*, "
                 "buildings_*, pois_*, or runtime detected_*) when "
                 'kind=leaf. Empty string ``""`` when kind='
-                "composition. The runtime graph must carry the fid."
+                "composition. Must be one of the ids you grounded in "
+                "Stage 2 (listed in the packet); any other id drops the "
+                "leaf."
             ),
         },
         "attribute_axis": {
@@ -1478,9 +1481,9 @@ Observation field semantics:
     (the target's own fid for facts about it, or the anchor's fid
     for facts about the anchor in a relation); the sweep checks it.
     ⟦The Examiner reads|At each stop you read⟧ the leaf's text over the observation's
-    target, so name the object in the text. The runtime graph must
-    carry the fid; absent fids cause the leaf to be dropped at
-    validation.
+    target, so name the object in the text. It must be one of the
+    ids you grounded in Stage 2 (listed in the packet); any other id
+    drops the leaf.
   - ``expected_sam_classes`` lists SAM 3.1 class labels from
     the concept union (every Reasoner's Stage-1 ``sam_concepts``, pooled)
     (open-vocab; covers colour and material directly). The matcher does exact set membership
@@ -1620,8 +1623,8 @@ Decide your next move:
     prior list stays in place. You MAY also call ``search_features``
     or ``get_feature_context`` before deciding — runtime detections
     accumulated since takeoff are part of the one world-state surface
-    those tools query (filter with ``provenance_filter=runtime`` /
-    ``prior_confirmed``).
+    those tools query (filter with ``provenance_filter=runtime``; a
+    ``prior_confirmed`` row is a map feature the drone has looked at).
 """
 
 _STOP_DECISION_HEADER = (
@@ -2060,7 +2063,7 @@ INTERPRET_PLAN_SCHEMA: dict = {
                 "Visual classes the open-vocabulary segmentation model "
                 "should segment, each tagged with a role (the target "
                 "itself, or an anchor that locates it). Pooled across "
-                "reasoners; a single SAM pass covers the union. "
+                "reasoners; the segmenter is prompted with the union at every stop. "
                 "Class strings must name attributes the active "
                 "sensor rig can resolve. Atomize compound "
                 "descriptions: every conjunct of a 'with X and Y' / "

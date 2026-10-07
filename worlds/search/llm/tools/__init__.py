@@ -18,7 +18,8 @@ The modules, in reading order:
   Interpret packet opens with;
 - ``index``: the text index Find matches against (each object's searchable
   text, query words, colour ordering, the IDF-weighted relevance score);
-- ``fuzzy``: Find's fallback when no object carries every query word;
+- ``fuzzy``: Find's fallback when no row passes every filter and no
+  anchor is given;
 - ``anchors``: Find's spatial filter, the objects in a relation, radius or
   direction from one or more anchors;
 - ``find``: Find;

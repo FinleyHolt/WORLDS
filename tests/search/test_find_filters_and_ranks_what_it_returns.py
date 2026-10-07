@@ -180,7 +180,7 @@ def test_a_query_no_row_carries_is_tried_fuzzily_then_named(ctx):
     served = TOOL_SCHEMAS[0]["input_schema"]["properties"]["query"]["description"]
     assert "retried fuzzily" in served and "only some of the words" in served and "`score`" in served
     (note,) = search_features(ctx, query="zeppelin hangar")
-    assert note["note"] == "no feature carries every word of the query"
+    assert note["note"] == "some query words are on no feature"
     assert set(note["tokens_matching_nothing"]) == {"zeppelin", "hangar"}
 
 

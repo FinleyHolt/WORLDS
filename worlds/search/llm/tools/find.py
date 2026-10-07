@@ -275,7 +275,7 @@ def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[s
             "hint": "search the words separately, or drop one",
         }
     return {
-        "note": "no feature carries every word of the query",
+        "note": "some query words are on no feature",
         "query": query,
         "tokens_matching_nothing": unmatched,
         "hint": (

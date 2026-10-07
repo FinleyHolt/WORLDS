@@ -85,9 +85,10 @@ Tools available (the same surface the Reasoners use):
     extent, orientation, and canonical relations. Use to check the
     candidate's category, geometry, and named adjacencies. Runtime
     SAM detections are part of this one surface — reach them via
-    ``search_features`` with ``provenance_filter=runtime`` /
-    ``prior_confirmed`` when predicates name observed objects
-    ("south of the cars", "between two buildings").
+    ``search_features`` with ``provenance_filter=runtime`` when
+    predicates name observed objects ("south of the cars", "between
+    two buildings"); ``prior_confirmed`` rows are map features the
+    drone has looked at.
   - ``done_grading``: TERMINAL. Emit when you have enough evidence
     to commit. Most stops finish in 1-3 tool turns.
 
@@ -162,9 +163,10 @@ graph-named adjacency, or things the crop cannot show:
     orientation, canonical relations. Use to check the candidate's
     category, geometry, named adjacencies. Runtime SAM detections are
     part of this one surface — reach them via ``search_features`` with
-    ``provenance_filter=runtime`` / ``prior_confirmed`` when predicates
-    name observed objects ("south of the cars", "between two
-    buildings") that may not be in the crop frame.
+    ``provenance_filter=runtime`` when predicates name observed objects
+    ("south of the cars", "between two buildings") that may not be in
+    the crop frame; ``prior_confirmed`` rows are map features the drone
+    has looked at.
   - ``done_grading``: TERMINAL. Emit when you have enough evidence to
     commit.
 
