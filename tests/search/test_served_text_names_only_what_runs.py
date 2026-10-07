@@ -364,3 +364,33 @@ def test_the_stop_packet_says_a_judge_look_lists_neither_leaves_nor_ids():
             stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
             observations_with_verdicts=[], examiner_enabled=examiner))
         assert "a look the Judge asked for lists neither" in packet, examiner
+
+
+def test_an_unresolved_binding_reason_is_described_as_what_was_tried():
+    """The packet refuses a bare "no match found" reason; the schema's own
+    description asks for the attempts and what each returned."""
+    reason = packets._RECEIPT_BINDINGS_PROPERTIES["unresolved_bindings"]["items"]["properties"]["reason"]
+    assert "no matching OSM feature" not in reason["description"]
+    assert "What you tried and what each attempt returned" in reason["description"]
+
+
+def test_the_sweep_and_the_stop_packet_name_the_classes_segmented_at_the_stop():
+    """The sweep reads the stop's masks on the referent, never a marked view."""
+    for examiner in (True, False):
+        ask = _flat(json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
+        stop = _flat(packets.build_stop_decision_packet(
+            stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
+            observations_with_verdicts=[], examiner_enabled=examiner))
+        assert "marked view" not in ask and "segmented on the referent (``referent_fid``) at that stop" in ask
+        assert "segmented classes marked" not in stop and "the segmented classes on the referent" in stop
+
+
+def test_interpret_says_one_of_several_reasoners():
+    served = _flat(packets.build_intel_packet("the red car", "", examiner_enabled=True))
+    assert "one of N reasoners" not in served and "one of several reasoners" in served
+
+
+def test_find_says_its_text_search_covers_osm_names_and_tag_values():
+    (search,) = [t for t in OPENAI_GRAPH_TOOLS if t["function"]["name"] == "search_features"]
+    query = search["function"]["parameters"]["properties"]["query"]["description"]
+    assert query.startswith("Text search across OSM names and tag values. ")

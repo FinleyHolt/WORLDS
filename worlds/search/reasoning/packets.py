@@ -99,7 +99,7 @@ Read the instruction in this order before you answer:
       evidence about the target's identity, not a literal request
       to segment those words.
 
-You are one of N reasoners being run on the same instruction. Your
+You are one of several reasoners being run on the same instruction. Your
 job is one *plausible* reading of the operator's words; you do not
 have to be right, you have to be coherent. Sibling reasoners cover
 alternative readings; ⟦the per-stop examiner grades|each stop checks⟧ them against live
@@ -861,9 +861,9 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                 "reason": {
                     "type": "string",
                     "description": (
-                        "Short explanation of why grounding failed "
-                        "(e.g. 'no matching OSM feature on this "
-                        "tile')."
+                        "What you tried and what each attempt returned "
+                        "(e.g. 'searched Timet by name, and by category "
+                        "buildings near roads_1; all empty')."
                     ),
                 },
             },
@@ -999,7 +999,7 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "for kind=leaf. Empty array for kind=composition. "
                 "At each stop the sweep intersects this list with the "
                 "classes segmented on the referent (``referent_fid``) "
-                "in that stop's marked view: a shared class is a "
+                "at that stop: a shared class is a "
                 "match, none a miss, and a referent with nothing "
                 "segmented on it is ⟦left to the Examiner|left unanswered⟧. Use an "
                 "empty list when no segmented class answers the "
@@ -1602,8 +1602,8 @@ _STOP_DECISION_HEADER_TAIL = """\
      ``composition_rule`` that joins its children. Under each node,
      per candidate, you see the sweep records on its leaves: the
      deterministic checks (the candidate's position against a leaf's
-     referent for a spatial relation, the segmented classes marked on
-     the referent for the other axes) over every stop so far.
+     referent for a spatial relation, the segmented classes on the
+     referent for the other axes) over every stop so far.
 
 Decide your next move:
 
