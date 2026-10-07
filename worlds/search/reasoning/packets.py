@@ -177,7 +177,7 @@ Reply with a JSON object holding these fields:
         thing:
           * Target sub-parts — observable features the operator
             describes as ON or AS PART OF the target (a
-            colour-qualified roof, a wall, a chimney). Carry the
+            colour-qualified roof, a chimney, a skylight). Carry the
             operator's modifier on the sub-part's head noun.
             Never lump a head noun and one of its sub-parts into
             a compound ``<head_noun> with <sub-part>`` string;
@@ -1419,7 +1419,7 @@ names the relationship between the children:
   - ``WEIGHTED_AND``: children blend by the supplied
     ``children_weights``. Use weights when some sub-facts matter
     more than others (a colour list that ranks the roof above the
-    walls, a relation where the named anchor's class is the
+    chimney, a relation where the named anchor's class is the
     load-bearing piece). ``children_weights`` is ``{}`` for
     ``AND`` / ``OR``.
 
@@ -2082,7 +2082,7 @@ INTERPRET_PLAN_SCHEMA: dict = {
                             "'anchor' for either a target sub-part "
                             "(the operator's named feature on the "
                             "target, e.g. a colour-qualified roof or "
-                            "wall) or a generic-noun class used as "
+                            "chimney) or a generic-noun class used as "
                             "spatial reference for an OSM-name lookup."
                         ),
                     },

@@ -348,3 +348,10 @@ def test_the_examiner_is_told_it_sees_one_marked_view():
     """A stop keeps one frame, so the Examiner is shown at most one view."""
     prompt = _flat(ex._VL_EXAMINER_SYSTEM_PROMPT)
     assert "You see a marked view of the candidate's ground" in prompt
+
+
+def test_the_examples_use_parts_the_rig_reads_reliably():
+    """The rig calls wall colour unreliable, so no example names a wall."""
+    served = (packets.build_intel_packet("find the red car", "grid 10x10")
+              + json.dumps(packets.INTERPRET_PLAN_SCHEMA) + _tour_plan_served())
+    assert not re.search(r"\bwalls?\b", served)
