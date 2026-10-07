@@ -732,17 +732,17 @@ def _run_pool(
     per worker at startup.
     """
     ctx = mp.get_context("spawn")
-    # Lock-free: a worker killed holding a shared lock would hang the parent
-    # at its next read. Only a one-worker pool's count is read, so it has
-    # one writer.
-    started = ctx.Value("i", 0, lock=False)
     breaks = finished = 0
     # A break's siblings fly one at a time; K workers' worth of episodes run
     # serially once per break.
     alone: deque = deque()
     while queue or alone:
         lane, width = (alone, 1) if alone else (queue, workers)
-        started.value = 0
+        # Each pool counts its own begun items, so a broken pool's worker
+        # counting late never reaches a later pool. Lock-free: a worker killed
+        # holding a shared lock would hang the parent at its next read. Only a
+        # one-worker pool's count is read, so it has one writer.
+        started = ctx.Value("i", 0, lock=False)
         settled = 0
         pool = ProcessPoolExecutor(
             max_workers=width, mp_context=ctx, initializer=_worker_start,

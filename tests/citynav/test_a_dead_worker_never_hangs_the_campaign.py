@@ -124,3 +124,21 @@ def test_a_worker_dying_idle_charges_no_episode_and_its_sibling_flies_again(tmp_
     assert (tmp_path / "killed_0").exists()
     assert lost == [(1, "BrokenProcessPool")]
     assert sorted(results) == [0, 1]
+
+
+def test_a_late_count_from_a_broken_pool_never_charges_the_next_pools_episode(tmp_path):
+    """A broken pool's worker that counts a begun item after the next pool
+    opened counts it on its own pool: the next pool's worker dying at
+    start-up charges no episode, and the episode flies again and lands."""
+    results: list[int] = []
+    lost: list[tuple[int, str]] = []
+    cli._run_pool(
+        deque((i, str(tmp_path)) for i in range(4)), workers=2,
+        task=pool_tasks.killed_leaving_a_late_start_count,
+        initializer=pool_tasks.dies_starting_once_after_a_kill, initargs=(str(tmp_path),),
+        on_result=lambda item, result: results.append(result[0]),
+        on_lost=lambda item, exc: lost.append((item[0], type(exc).__name__)),
+    )
+    assert (tmp_path / "died_starting").exists()
+    assert "WorkerDied" not in {error for _, error in lost}
+    assert sorted(results) == [0, 1, 2, 3]

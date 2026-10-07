@@ -184,3 +184,39 @@ def dies_idle_after_landing(task: tuple[int, str]) -> tuple[int, None]:
         threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGKILL)).start()
         return item, None
     return _finish(item, marks, 3.0 if item == 1 else 0.2)
+
+
+def killed_leaving_a_late_start_count(task: tuple[int, str]) -> tuple[int, None]:
+    """Item 2 kills its worker the first time it runs, once item 3 runs on the
+    other worker, leaving behind a process that adds one to that pool's count
+    of begun items two seconds later, as a surviving worker of a broken pool
+    can before the pool terminates it. Items 0 and 1 land first, so both
+    workers are up before it."""
+    from benchmarks.citynav.run import cli
+
+    item, marks = task
+    killed, running = Path(marks) / "killed_2", Path(marks) / "running_3"
+    if item == 3 and not killed.exists():
+        running.write_text("")
+        time.sleep(30.0)  # the break ends it
+    if item == 2 and not killed.exists():
+        deadline = time.monotonic() + 30.0
+        while not running.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if os.fork() == 0:
+            os.closerange(3, 1 << 16)  # the pool watches its worker's pipes
+            time.sleep(2.0)
+            cli._STARTED.value += 1
+            os._exit(0)
+        killed.write_text("")
+        os.kill(os.getpid(), signal.SIGKILL)
+    return _finish(item, marks, 0.2)
+
+
+def dies_starting_once_after_a_kill(marks: str) -> None:
+    """A worker initializer that, once item 2 has killed its worker, kills the
+    next worker three seconds into its start-up; every other start lives."""
+    if (Path(marks) / "killed_2").exists() and not (Path(marks) / "died_starting").exists():
+        (Path(marks) / "died_starting").write_text("")
+        time.sleep(3.0)
+        os.kill(os.getpid(), signal.SIGKILL)
