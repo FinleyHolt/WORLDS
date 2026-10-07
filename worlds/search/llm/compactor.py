@@ -814,25 +814,12 @@ _BUDGET_ENV_VARS: dict[str, str] = {
 
 
 def budget_for(role: str) -> int:
-    """Return the per-role compaction budget in input tokens.
-
-    Resolution order: env var (``_BUDGET_ENV_VARS[role]``) > the default
-    in ``_DEFAULT_BUDGETS``. Unknown ``role`` strings fall
-    back to the ``reasoner`` default (the safest large budget) with a
-    one-line warning.
-    """
-    env_var = _BUDGET_ENV_VARS.get(role)
-    if env_var:
-        raw = os.environ.get(env_var, "").strip()
-        if raw:
-            try:
-                return int(raw)
-            except ValueError:
-                log.warning("ignoring non-integer %s=%r; using default", env_var, raw)
-    if role not in _DEFAULT_BUDGETS:
-        log.warning("unknown compactor role %r; falling back to the reasoner default", role)
-        return _DEFAULT_BUDGETS["reasoner"]
-    return _DEFAULT_BUDGETS[role]
+    """The compaction budget in input tokens of ``role`` (``"reasoner"`` or
+    ``"examiner"``): its env var (``_BUDGET_ENV_VARS``) where set, else
+    ``_DEFAULT_BUDGETS``. Config load refuses a value that is not an
+    integer >= 1."""
+    raw = os.environ.get(_BUDGET_ENV_VARS[role])
+    return int(raw) if raw is not None else _DEFAULT_BUDGETS[role]
 
 
 def served_window() -> int:

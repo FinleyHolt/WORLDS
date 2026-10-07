@@ -106,6 +106,17 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
         rm._method_section(types.SimpleNamespace(policy="worlds"))
 
 
+def test_the_arm_stamp_carries_only_the_flags_a_run_reads(monkeypatch):
+    """A name no reader knows (a typo) changes nothing a run does, so it is
+    no part of the arm."""
+    monkeypatch.setenv("SEARCH_COMPACT_REASONER_BUDGET", "20000")
+    monkeypatch.setenv("SEARCH_COMPACT_REASONER_BUDGT", "20000")
+    monkeypatch.setenv("PERCEPTION_TYPO", "1")
+    stamp = rm.arm_env_stamp()
+    assert stamp["SEARCH_COMPACT_REASONER_BUDGET"] == "20000"
+    assert "SEARCH_COMPACT_REASONER_BUDGT" not in stamp and "PERCEPTION_TYPO" not in stamp
+
+
 def test_an_effort_change_is_named_once(tmp_path, monkeypatch):
     """The effort's identity is its flag; the method stamp only records it."""
     kw = _identity_kw(tmp_path)

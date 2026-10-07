@@ -63,15 +63,12 @@ ARM_ENV_FLAGS = (
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     # How many Examiner calls race a stop round's deadline at once.
     "SEARCH_EXAMINER_MAX_CONCURRENT",
+    # A compaction budget changes what the reasoner sees, and the depth floor
+    # which of the segmenter's masks become world detections.
+    "SEARCH_COMPACT_REASONER_BUDGET",
+    "SEARCH_COMPACT_EXAMINER_BUDGET",
+    "PERCEPTION_MIN_VALID_DEPTH_PIXELS",
 )
-# Set keys under these prefixes join the stamp the same way: a compaction
-# budget changes what the reasoner sees, and a perception threshold what the
-# segmenter's masks become, so each changes the arm.
-ARM_ENV_PREFIXES = ("SEARCH_COMPACT_", "PERCEPTION_")
-# The flags under those prefixes that name a place rather than a setting: two
-# hosts read one tokenizer at two paths, and ``endpoints.tokenizer_sha256`` is
-# its identity. It is recorded in ``env``.
-_HOST_ARM_FLAGS = frozenset({"SEARCH_COMPACT_TOKENIZER_NAME"})
 
 # The ambient environment the run records (``env``), where set: where the
 # data, the bake, the tokenizer and the endpoints are on this host, the
@@ -251,17 +248,12 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
 
 def arm_env_stamp() -> dict:
     """The arm's settings as the run resolved them: every set
-    :data:`ARM_ENV_FLAGS` and :data:`ARM_ENV_PREFIXES` key but the host's
-    paths, and ``SEARCH_REASONER_TIMEOUT_S`` always, as the transport
-    resolves it, so a run that names the default and one that leaves it
-    unset stamp the same arm."""
+    :data:`ARM_ENV_FLAGS` key, and ``SEARCH_REASONER_TIMEOUT_S`` always, as
+    the transport resolves it, so a run that names the default and one that
+    leaves it unset stamp the same arm."""
     from worlds.llm.http import reasoner_timeout_s
 
-    stamp = {
-        k: v for k, v in os.environ.items()
-        if v != "" and (k in ARM_ENV_FLAGS or k.startswith(ARM_ENV_PREFIXES))
-        and k not in _HOST_ARM_FLAGS
-    }
+    stamp = {k: os.environ[k] for k in ARM_ENV_FLAGS if os.environ.get(k, "") != ""}
     stamp["SEARCH_REASONER_TIMEOUT_S"] = f"{reasoner_timeout_s():g}"
     return dict(sorted(stamp.items()))
 

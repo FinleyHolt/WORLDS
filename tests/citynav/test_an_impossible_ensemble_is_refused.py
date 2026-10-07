@@ -24,9 +24,10 @@ KNOBS = ARM_ENV_FLAGS
 
 
 @pytest.fixture(autouse=True)
-def _unset_knobs():
+def _unset_knobs(monkeypatch):
     for name in KNOBS:
-        os.environ.pop(name, None)
+        monkeypatch.setenv(name, "")  # restored at teardown, whatever a test sets
+        monkeypatch.delenv(name)
 
 
 def _config(tmp_path, **ensemble) -> str:
@@ -61,6 +62,8 @@ def test_a_shell_override_no_run_can_fly_is_refused(name, value):
     ("SEARCH_EXAMINER_TIMEOUT_S", "0"), ("SEARCH_REASONER_TIMEOUT_S", "nan"),
     ("SEARCH_JUDGE_MAX_EXTENSIONS", "-1"), ("SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP", "0"),
     ("SEARCH_EXAMINER", "maybe"), ("SEARCH_EXAMINER_MAX_CONCURRENT", "x"),
+    ("SEARCH_COMPACT_REASONER_BUDGET", "abc"), ("SEARCH_COMPACT_REASONER_BUDGET", "0"),
+    ("SEARCH_COMPACT_EXAMINER_BUDGET", "-5"), ("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "abc"),
 ])
 def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
     os.environ[name] = value
@@ -70,7 +73,9 @@ def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
 
 @pytest.mark.parametrize("name, value", [("SEARCH_SEED_BASE", "7"), ("SEARCH_EXAMINER", "true"),
                                          ("SEARCH_JUDGE_MAX_EXTENSIONS", "0"),
-                                         ("SEARCH_INTERPRET_DEADLINE_S", "60.5")])
+                                         ("SEARCH_INTERPRET_DEADLINE_S", "60.5"),
+                                         ("SEARCH_COMPACT_EXAMINER_BUDGET", "9000"),
+                                         ("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "1")])
 def test_a_valid_arm_flag_loads(name, value):
     os.environ[name] = value
     run_config.load_config(str(CONTROL))

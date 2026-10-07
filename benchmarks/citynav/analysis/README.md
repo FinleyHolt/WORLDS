@@ -110,8 +110,8 @@ listed:
 - `scoring_sha256`, over the modules that turn a commit into a score
   (`run_manifest.SCORING_SOURCES`: the replay, its flight model and action
   snap, the rows and the scorer);
-- the arm's environment flags, `search_env_flags` (`run_manifest.ARM_ENV_FLAGS`,
-  and every set `SEARCH_COMPACT_*` and `PERCEPTION_*`), and the method stamp
+- the arm's environment flags, `search_env_flags` (every set
+  `run_manifest.ARM_ENV_FLAGS`), and the method stamp
   (`method`: the policy and the reasoning effort);
 - the Python and package versions loaded, the host's environment
   (`run_manifest.AUDITED_ENV`: the data, bake and tokenizer paths and the
