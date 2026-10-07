@@ -1,21 +1,11 @@
 """The run's ONE machine-written record: ``run_manifest.json`` at the run root.
 
-A config authored before a run is a promise; this manifest is evidence. It is
-emitted at flight start -- after argv, endpoint discovery and episode selection
-have resolved, before the first episode flies -- and its identity fields are
-MEASURED, not copied from declarations: the served model and window come off
-``/v1/models`` through the installed endpoint spec, the tile bake off its own
-bytes. The resolved config is inlined, so an appendix cites
-``(manifest, git sha)`` and a reader chases nothing. Each fact is recorded
-once: a field is part of the identity, read by a reader, or the record of
-when, where and under what the run ran.
-
-Write-once semantics: the first emit writes the file; every re-entry into the
-same run root (a resume) verifies the current resolution against it and
-REFUSES on identity drift -- a resumed run under a different bake, model,
-config or selection is two runs wearing one run id. Git-sha drift on resume
-is recorded, not refused: each resume's entry names the commit, host,
-endpoints, environment and packages it ran under.
+Emitted before the first episode flies, its identity fields MEASURED rather
+than copied from declarations: the served model and window off
+``/v1/models``, the tile bake off its own bytes; the resolved config is
+inlined. Write-once: a resume into the same root verifies the current
+resolution against it and refuses on drift in :data:`IDENTITY_KEYS`; git-sha
+drift is recorded in the resume's entry, not refused.
 """
 
 from __future__ import annotations
@@ -43,38 +33,27 @@ class ManifestIdentityError(RuntimeError):
     """Two runs are wearing one run id, or a run's inputs cannot be named."""
 
 
-# The arm's settings, readable off the run itself (``search_env_flags``):
-# set-only, so an unset flag stays absent. The config exports its own keys to
-# these names, and a shell setting wins over the config, so the stamp is the
-# arm as the run resolved it.
+# The arm's settings as the run resolved them (``search_env_flags``); an
+# unset flag stays absent.
 ARM_ENV_FLAGS = (
     "SEARCH_EXAMINER",
     "SEARCH_LAUNCH_L",
     "SEARCH_KEEP_M",
     "SEARCH_SAMPLING_REASONING_EFFORT",
     "SEARCH_SEED_BASE",
-    # A call that outruns its timeout is re-sent and resampled, so the
-    # timeouts change what the reasoners answer on a slow serve; a race
-    # deadline (Interpret, Ground and Ask) cuts the Reasoners still running.
     "SEARCH_REASONER_TIMEOUT_S",
     "SEARCH_EXAMINER_TIMEOUT_S",
     "SEARCH_INTERPRET_DEADLINE_S",
     "SEARCH_GROUND_AND_ASK_DEADLINE_S",
     "SEARCH_JUDGE_MAX_EXTENSIONS",
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
-    # How many Examiner calls race a stop round's deadline at once.
     "SEARCH_EXAMINER_MAX_CONCURRENT",
-    # A compaction budget changes what the reasoner sees, and the depth floor
-    # which of the segmenter's masks become world detections.
     "SEARCH_COMPACT_REASONER_BUDGET",
     "SEARCH_COMPACT_EXAMINER_BUDGET",
     "PERCEPTION_MIN_VALID_DEPTH_PIXELS",
 )
 
-# The ambient environment the run records (``env``), where set: where the
-# data, the bake, the tokenizer and the endpoints are on this host, the
-# override, the scheduler's job, and the workers' native thread pools. The arm's own settings are in
-# ``search_env_flags``, the discovered model in ``endpoints``.
+# The ambient environment the run records (``env``), where set.
 AUDITED_ENV = (
     "CITYNAV_ROOT",
     "SEARCH_CITYNAV_RGBD_DIR",
@@ -86,8 +65,7 @@ AUDITED_ENV = (
     "SLURM_JOB_ID",
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
-    # The native thread pools a --workers K run spawns its workers under
-    # (run/cli.py::WORKER_THREAD_ENV).
+    # run/cli.py::WORKER_THREAD_ENV
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
     "MKL_NUM_THREADS",
@@ -137,19 +115,8 @@ SEAM_METHOD_SOURCES = (
 )
 
 #: The harness modules whose code decides what reaches a model, beside the
-#: trees that build the served text itself: which split row's description is
-#: the instruction (``dataset``), which of a block's baked features the tools
-#: read (``run/block``), which config key reaches which knob a prompt reads
-#: (``run/config``); for a CityNav episode, its phases (``run/episode`` in
-#: Algorithm 1's order), with which sensor string, model and search loop
-#: (``run/episode_setup``), from which compile and tour (``run/preflight``),
-#: which stops a pass serves and in which order, at which pose, step index and
-#: instruction (``run/pass_sweep``, ``run/perceive``, ``run/stop_round``,
-#: ``run/adjudicate``); and the same per stop and per revision for a flight
-#: (``flight/harness``). Every other harness module runs before or after the
-#: model (selection, the replay and scoring, :data:`SCORING_SOURCES`; the
-#: ledger, the readers) or is hashed by content elsewhere (the bake, the
-#: split, the rasters).
+#: trees that build the served text itself. Every other harness module runs
+#: before or after the model, or its input is hashed by content elsewhere.
 HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/dataset.py",
     "benchmarks/citynav/run/block.py",
@@ -165,11 +132,9 @@ HARNESS_PROMPT_SOURCES = (
 )
 
 
-#: The harness modules that turn the method's commit into a score, none of
-#: which builds anything a model reads: the replay that flies the stops and
-#: the commit leg, the action snap it flies with, the rows
-#: it lands, and the scorer. Their hash is ``scoring_sha256``: an arrival
-#: tolerance that only a default holds moves every score and no config.
+#: The harness modules that turn the method's commit into a score; their
+#: hash is ``scoring_sha256``, since a constant there moves every score and
+#: no config.
 SCORING_SOURCES = (
     "benchmarks/citynav/run/replay.py",
     "benchmarks/citynav/run/action_snap.py",
@@ -216,23 +181,13 @@ def prompt_sources_listed_by() -> str:
 
 
 def prompt_sources(policy: str) -> tuple[str, ...]:
-    """The source files whose bodies can reach the model under ``policy``.
-
-    Hashed as SOURCE, because the packets are assembled by code rather than
-    declared as constants, and the rule is the simplest one that cannot miss
-    a file. For the engine: every file git tracks under ``worlds/``, the
-    method tree that builds every served text (the stage packets, the stop
-    packet, the tile summary, the tool schemas, the Examiner's, Judge's and
-    compaction prompts, the colour-name table and the class-hint map) and
-    imports nothing from the harness. For a baseline: every tracked file
-    under ``baselines/<policy>/`` plus ``baselines/seam.py`` (its own
-    prompts, the policy that assembles them, the seam that reshapes its
-    answers) and the method trees and modules it serves through
-    (:data:`SUBSTRATE_TREES`, :data:`SEAM_METHOD_SOURCES`).
-    For both, the harness modules that decide the model's inputs
-    (:data:`HARNESS_PROMPT_SOURCES`). A change anywhere in these files is a
-    change the freeze claim has to admit; an unrelated edit moves the hash
-    too, which is the safe direction.
+    """The source files whose bodies can reach the model under ``policy``,
+    hashed as source because the prompts are assembled by code: for the
+    engine, every tracked file under ``worlds/``; for a baseline, its
+    ``baselines/<policy>/`` tree, ``baselines/seam.py``, and the method code
+    it serves through (:data:`SUBSTRATE_TREES`, :data:`SEAM_METHOD_SOURCES`);
+    for both, :data:`HARNESS_PROMPT_SOURCES`. An unrelated edit moves the
+    hash too, the safe direction.
     """
     from benchmarks.citynav.paths import REPO_ROOT
 
@@ -267,10 +222,8 @@ def _audited_env() -> dict:
 
 
 def _reasoning_effort() -> str:
-    """The reasoning effort every reasoning call of the run sends: the config's
-    ``reasoning_effort`` as its load exported it, or the shell's override. A
-    serve-side default is invisible to the argv, so the request-side value is
-    the manifest's to stamp; with none, no call could be made."""
+    """The reasoning effort every reasoning call of the run sends, as the
+    config's load exported it or the shell overrode it."""
     effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
     if not effort:
         raise ManifestIdentityError(
@@ -281,9 +234,8 @@ def _reasoning_effort() -> str:
 
 
 def prompt_sha256(sensor_description: str, policy: str) -> str:
-    """One hash over every source file that can shape a prompt this run
-    (:func:`prompt_sources`), and the sensor string patched into them: the
-    prompts are assembled by code, so their freeze is a stamped hash."""
+    """One hash over :func:`prompt_sources` and the sensor string patched
+    into the prompts."""
     return _sources_sha256(prompt_sources(policy), sensor_description.encode())
 
 
@@ -329,11 +281,8 @@ def packages_section() -> dict:
 
 
 def _endpoint_section() -> dict:
-    """The installed endpoint spec: served facts as validated at startup.
-
-    Empty when nothing was discovered: a run that never probed records no
-    served model rather than inventing one.
-    """
+    """The installed endpoint spec, as validated at startup; empty when
+    nothing was discovered."""
     from worlds.llm.endpoint_spec import spec, spec_installed
 
     if not spec_installed():
@@ -384,14 +333,10 @@ def blocks_of(episode_ids) -> set[str]:
 
 def ortho_raster_sums(rgbd: Path, blocks: set[str] | None = None) -> dict[str, str]:
     """Each raster's sha256 by file name, read off :data:`RASTER_SUMS` in
-    ``rgbd`` (the rasters run to gigabytes, so they are hashed once, when
-    step 1 writes them): the rasters of ``blocks``, every raster when
-    ``None``. A raster of another block (the Stanford block's, written into
-    the same directory) is no input of the run. ``{}`` when ``rgbd`` holds
-    no such raster.
-
-    Raises :class:`ManifestIdentityError` when ``rgbd`` holds such rasters
-    and no sums, or sums that do not list exactly those rasters.
+    ``rgbd`` (hashed once, when bake step 1 writes them), over the rasters of
+    ``blocks`` (every raster when ``None``); ``{}`` when there are none.
+    Raises :class:`ManifestIdentityError` when the sums are missing or do
+    not list exactly those rasters.
     """
 
     def counted(name: str) -> bool:
@@ -426,15 +371,10 @@ def ortho_raster_sums(rgbd: Path, blocks: set[str] | None = None) -> dict[str, s
 
 
 def inputs_section(split: str, *, blocks: set[str] | None = None, strict: bool = False) -> dict:
-    """What the run scores against besides the bake, by content.
-
-    The episode split is hashed: a different split file selects different
-    episodes under the same ``(seed, offset, limit)`` and places their
-    targets. The ortho rasters of ``blocks`` (every one when ``None``) are
-    named by the checksums step 1 wrote beside them
-    (:func:`ortho_raster_sums`). An absent split reads as
-    ``None``, never as a match; rasters without sums are ``None`` too, or
-    refused when ``strict``, as the manifest's writer asks.
+    """What the run scores against besides the bake, by content: the split's
+    sha256 and the rasters' sums (:func:`ortho_raster_sums`). An absent
+    split reads as ``None``; rasters without sums are ``None`` too, or
+    refused when ``strict``.
     """
     from benchmarks.citynav import paths
 
@@ -461,15 +401,10 @@ def inputs_section(split: str, *, blocks: set[str] | None = None, strict: bool =
 
 
 def _method_section(cfg) -> dict:
-    """What the run measures with: the policy and the reasoning effort, so
-    a number carrying a different value here answers a different question."""
+    """What the run measures with: the policy and the reasoning effort (whose
+    identity is its flag in ``search_env_flags``)."""
     return {
-        # The method behind the row. A baseline's number answers the
-        # baseline's question, so two policies never pair as one arm, and a
-        # resume under another policy is refused.
         "policy": cfg.policy,
-        # The reasoning effort every reasoning call sends; its identity is
-        # its flag in ``search_env_flags``.
         "reasoning_effort": _reasoning_effort(),
     }
 
@@ -492,12 +427,7 @@ def compose_manifest(
     sensor_description: str = "",
     log=print,
 ) -> dict:
-    """The run's resolved record.
-
-    Every field is committed config, argv selection, runtime measurement, or
-    derived -- never a bare ambient copy; ambient values appear only in the
-    ``env`` map.
-    """
+    """The run's resolved record; ambient values appear only in ``env``."""
     from benchmarks.citynav.run.config import resolve_config
 
     config = resolve_config(config_path)
@@ -510,8 +440,6 @@ def compose_manifest(
         "hostname": socket.gethostname(),
         "git_commit": git["git_commit"],
         "git_dirty": git["git_dirty"],
-        # The settings the run obeys, its base chain merged in; the config's
-        # sha is over these settings.
         "config_sha256": config.sha256,
         "config_resolved": config.mapping,
         "scoring_sha256": scoring_sha256(),
@@ -522,9 +450,7 @@ def compose_manifest(
             "limit": limit,
             "episodes_n": len(ids),
             "selection_sha": hashlib.sha1("\n".join(ids).encode()).hexdigest()[:12],
-            # Every selected episode, in selection order: a reader checks the
-            # scored set against these ids, so one episode missing and one
-            # the run never selected cannot cancel out in a count.
+            # The readers check the scored set against these, id by id.
             "episode_ids": ids,
         },
         "endpoints": _endpoint_section(),
@@ -534,7 +460,6 @@ def compose_manifest(
             "prompt_sha256": prompt_sha256(sensor_description, policy=cfg.policy),
             "sources_listed_by": prompt_sources_listed_by(),
         },
-        # The settings that define the arm, as the run resolved them.
         "search_env_flags": arm_env_stamp(),
         "method": _method_section(cfg),
         "env": _audited_env(),
@@ -567,8 +492,7 @@ _UNSET = object()
 
 def _differences(name: str, prior: object, now: object) -> list[str]:
     """``name: manifest=... now=...`` for each value that differs, a dict
-    compared key by key, so a refusal names the one flag or raster that
-    moved rather than its whole section."""
+    compared key by key."""
     if isinstance(prior, dict) and isinstance(now, dict):
         return [
             line
@@ -596,8 +520,7 @@ def identity_drift(prior: dict, current: dict) -> list[str]:
 
 
 def load_manifest(path: str | Path) -> dict:
-    """A stored manifest, schema-checked. Loud on anything else -- a reader fed
-    a random JSON must not half-work."""
+    """A stored manifest, schema-checked."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise ManifestIdentityError(
@@ -622,10 +545,9 @@ def unknown_identity(out_root: Path) -> str | None:
 
 def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
     """First entry writes the manifest; re-entry verifies identity and appends
-    a ``resumes`` entry. Raises on drift, on a manifest that does not read,
-    and on a root holding episodes but no manifest -- the caller refuses the
-    run, as it does a manifest holding a non-finite number, which the writer
-    refuses (``ValueError``)."""
+    a ``resumes`` entry. Raises :class:`ManifestIdentityError` on drift, on a
+    manifest that does not read, and on a root holding episodes but no
+    manifest."""
     path = Path(out_root) / MANIFEST_NAME
     unknown = unknown_identity(out_root)
     if unknown:

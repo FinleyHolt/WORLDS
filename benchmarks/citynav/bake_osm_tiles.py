@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Bake the OSM-only prior into the tile sidecars the runner loads.
 
-The prior is the tags-verbatim OSM bake: one ``<block>_features.json`` per
-block holding ``{"prior": [row, ...]}`` with the raw OSM tags flat on each
-row. This baker groups those rows by tag family into the nine category lists
+The source is one ``<block>_features.json`` per block holding
+``{"prior": [row, ...]}`` with the raw OSM tags flat on each row. This baker
+groups the rows by tag family into the nine category lists
 ``worlds.sws.graph.build_object_graph`` consumes (``worlds.sws.osm_prior``)
-and writes, into a sibling tile dir, everything the runner
-(:mod:`benchmarks.citynav.run.block`, :mod:`benchmarks.citynav.run.episode_setup`)
-reads per block:
+and writes, into a sibling tile dir, what the runner reads per block:
 
   ``<block>_features.json``   the same rows, grouped by category
   ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)
@@ -15,15 +13,10 @@ reads per block:
   ``<block>_meta.json``       the source meta plus the ``bake.v1_graph`` stamp
 
 Node ids are ``<category>_<i>`` (the row's index within its category list),
-so the graph, the runner's feature index, and the mask-cache hints key the
-same way by construction. The rows themselves are written verbatim; the
-prior's content is the source bake's, and ``bake.v1_graph`` stamps the
-sha over the source features set so a run can say which prior it flew.
-
+so the graph, the feature index and the mask-cache hints key the same way.
 Everything above is a function of the source prior, so two bakes of one
-prior hash equal (``benchmarks.citynav.paths.bake_sha256``). When, from
-where and at which commit a block was baked is provenance, not content: it
-lands in ``bake_provenance.json`` beside the blocks, which the hash skips.
+prior hash equal (``benchmarks.citynav.paths.bake_sha256``); when and where
+a block was baked lands in ``bake_provenance.json``, which the hash skips.
 
 Run inside the ``worlds`` env::
 
