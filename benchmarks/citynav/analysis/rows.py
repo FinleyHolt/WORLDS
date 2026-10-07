@@ -270,8 +270,9 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
 
     Infra rows are counted and DROPPED -- they never got a fair run, so
     they must not represent their episode even through the last-resort
-    fallback. Rows with no derivable episode_id cannot be keyed and are
-    dropped too, but still count in ``rows`` and ``no_metrics``.
+    fallback, and do not count in ``no_metrics``. Rows with no derivable
+    episode_id cannot be keyed and are dropped too, but still count in
+    ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
     rows = no_metrics = crashed = infra = 0
@@ -280,9 +281,6 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     parsed, undecodable = read_ledger(ledger)
     for row in parsed:
         rows += 1
-        m = metrics(row)
-        if not m:
-            no_metrics += 1
         if is_crashed(row):
             crashed += 1
         eid = episode_id(row)
@@ -292,6 +290,9 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
                 infra_episodes.add(eid)
                 infra_errors.append((eid, infra_error(row)))
             continue
+        m = metrics(row)
+        if not m:
+            no_metrics += 1
         if not eid:
             continue
         attempts.append(
