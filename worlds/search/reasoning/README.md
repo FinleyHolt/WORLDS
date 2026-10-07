@@ -37,8 +37,7 @@ Open first (paper §III-C, Algorithm 1):
 
 Supporting modules: `tool_dispatch.py` dispatches one tool turn's Find and
 Inspect calls (repeats answered from a cache, the grounded set kept);
-`receipt_to_plan.py` turns a Reasoner's submitted tour plan into a
-`ReasonerPlan`; `repair_turns.py` builds every [Repair] turn a Reasoner is
+`repair_turns.py` builds every [Repair] turn a Reasoner is
 sent for a reply that misses the wire protocol, which `repair.py` renders.
 `concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`
 is the graph's deterministic checks of each Reasoner's spatial and class

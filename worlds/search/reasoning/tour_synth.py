@@ -1,7 +1,8 @@
 """Tour synthesis: the kept plans into one fixed visit list (§III-C "Tour synthesis", Algorithm 1 lines 4–5).
 
 Each reasoner's Ask commits a tour plan with per-observation priorities
-(``ask.py``); :func:`is_reasoner_plan_broken` drops any
+(``ask.py``), read as one ``ReasonerPlan`` each by
+:func:`plans_from_tour_plans`; :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` covers every
 surviving leaf's object along the shortest open path via
@@ -96,6 +97,23 @@ class ReasonerPlan:
     rid: int
     observations: list[Observation] = field(default_factory=list)
     questions: list[dict] = field(default_factory=list)
+
+
+def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
+    """One ``ReasonerPlan`` per Reasoner's finalized record: its question
+    forest (``questions``) and its ``tour_plan_observations``, already
+    cleaned by ``question_tree.clean_observations`` (a grounded
+    ``target_fid``, the surviving ``question_ids``, a clamped ``priority``,
+    the ``intel_target``). A Reasoner with no observations gets an empty
+    plan and contributes nothing to the tour."""
+    return [
+        ReasonerPlan(
+            rid=int(rec["reasoner_id"]),
+            observations=[Observation(**o) for o in rec.get("tour_plan_observations") or []],
+            questions=[dict(n) for n in rec.get("questions") or [] if isinstance(n, dict)],
+        )
+        for rec in finalized
+    ]
 
 
 def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
@@ -591,6 +609,7 @@ __all__ = [
     "Observation",
     "TourStop",
     "dedup_and_aggregate_collective",
+    "plans_from_tour_plans",
     "reasoner_plan_to_dict",
     "shortest_hamiltonian_path",
     "synthesize_tour",

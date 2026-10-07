@@ -70,9 +70,9 @@ from worlds.search.reasoning.reasoner_loop import (
     run_ground_and_ask,
     run_interpret,
 )
-from worlds.search.reasoning.receipt_to_plan import plans_from_tour_plans
 from worlds.search.reasoning.tour_synth import (
     is_reasoner_plan_broken,
+    plans_from_tour_plans,
     reasoner_plan_to_dict,
     synthesize_tour,
 )
