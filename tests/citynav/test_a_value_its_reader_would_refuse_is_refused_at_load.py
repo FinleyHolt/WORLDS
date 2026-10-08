@@ -32,6 +32,8 @@ def _write(tmp_path, key, value):
     ("altitude_cap_m", "200"), ("stop_round_deadline_s", "900"),
     ("sam.min_area_px", "32"), ("sam.min_area_px", 32.5), ("sam.max_per_step", "1024"),
     ("sam.score_threshold", "0.3"), ("sam.sahi_nms_iou", False),
+    ("max_steps", float("inf")), ("sam.min_area_px", float("inf")),
+    ("sam.max_per_step", float("-inf")),
 ])
 def test_a_value_its_reader_would_refuse_is_named(tmp_path, key, value):
     path = _write(tmp_path, key, value)

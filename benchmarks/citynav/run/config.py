@@ -110,7 +110,7 @@ def _positive(raw: str) -> float:
     return value
 
 
-def _fraction(raw: str) -> float:
+def _fraction(raw: float) -> float:
     """A number in [0, 1] (refuses NaN)."""
     value = float(raw)
     if not 0 <= value <= 1:
@@ -118,7 +118,7 @@ def _fraction(raw: str) -> float:
     return value
 
 
-def _overlap(raw: str) -> float:
+def _overlap(raw: float) -> float:
     """A number in [0, 1): at 1 the SAHI tiler steps one pixel per tile."""
     value = _fraction(raw)
     if value == 1:
@@ -348,7 +348,7 @@ def load_config(path: str | Path) -> RunConfig:
             if isinstance(value, (str, bool)) or parse(value) != value:
                 raise ValueError("must be a number in the config, not a string, a bool, "
                                  "or a fraction where an integer is read")
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise RuntimeError(f"{p}: {key}={value!r}: {exc}") from None
     _export_yaml_env(data)
     # The effective values, shell overrides included, as their readers parse them.

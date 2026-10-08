@@ -35,7 +35,7 @@ class EvidenceItem:
     ``label`` and ``confidence`` and ``metadata`` its ``source`` tier. A
     fresh compile's Interpret packet reads the log as its evidence brief
     (``interpret.render_evidence_brief``): before takeoff it is empty, and
-    a flight that re-tasks with no Reasoner armed compiles afresh over it.
+    a flight that re-tasks with no Reasoner alive compiles afresh over it.
     """
 
     kind: str

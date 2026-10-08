@@ -241,13 +241,12 @@ class SearchLoop:
             )
         else:
             if delta:
-                log.info(
-                    "follow-on delta: no live reasoners armed; falling "
-                    "back to a fresh compile"
-                )
+                log.info("follow-on delta: no Reasoner alive; a fresh compile")
             result = self._compiler.compile(ci)
         with self._lock:
-            self.state.sam_concepts = list(result.get("sam_concepts_union") or [])
+            # The segmenter's concepts: every compile's union, in first-seen order.
+            self.state.sam_concepts = list(dict.fromkeys(
+                [*self.state.sam_concepts, *(result.get("sam_concepts_union") or [])]))
             if self._sam_concept_setter is not None:
                 self._sam_concept_setter(self.state.sam_concepts)
             compile_turn.arm_reasoners(self.state, result, instruction=instruction)
