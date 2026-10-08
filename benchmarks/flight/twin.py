@@ -29,7 +29,7 @@ looked within ``--max-offset`` metres of ends the mission there
 saw. Replaying the paper's sortie over the ``stanford_paper`` set with the
 code in this tree::
 
-    python -m benchmarks.flight.twin \\
+    SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \\
         --recording ASFLOWN/recording/sensors.mcap --boresight ASFLOWN/recording/boresight.json \\
         --ortho ROBLE_ORTHO.png --out-root output/flight/asflown
 
