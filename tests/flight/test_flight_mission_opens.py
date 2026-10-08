@@ -19,7 +19,7 @@ import pytest
 from benchmarks.flight import harness
 from benchmarks.flight.harness import FlightHarness
 from worlds.search import SearchLoop
-from worlds.search.reasoning.errors import BlockAssetError
+from worlds.search.reasoning.errors import BlockAssetError, CompileInfraError
 
 
 def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub_block):
@@ -85,3 +85,36 @@ def test_a_start_that_fails_leaves_no_workdir_and_no_log_handler(tmp_path, monke
     with pytest.raises(RuntimeError, match="engine"):
         h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
     assert h.mission is None and logging.getLogger().handlers == handlers
+
+
+def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, stub_block):
+    """A compile that fails on the serve, or a resume refused, closes the
+    mission it opened: no row lands, its log handler goes, and the next
+    ``start`` opens. Vacuity floor: the failing compile was reached."""
+    stub_block()
+    h = _bare_harness(tmp_path)
+    handlers = list(logging.getLogger().handlers)
+    calls: list[str] = []
+
+    def down(self, **kw):
+        calls.append(kw["instruction"])
+        raise CompileInfraError("Interpret answered 503")
+
+    monkeypatch.setattr(SearchLoop, "update_compile", down)
+    with pytest.raises(CompileInfraError):
+        h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert calls == ["find the car"]
+    assert h.mission is None and logging.getLogger().handlers == handlers
+
+    def refused(self, src, *, instruction):
+        raise ValueError("resume refused: other words")
+
+    monkeypatch.setattr(SearchLoop, "restore_from_workdir", refused)
+    with pytest.raises(ValueError, match="resume refused"):
+        h.resume(tmp_path, instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert h.mission is None and logging.getLogger().handlers == handlers
+    assert not (tmp_path / "episodes.jsonl").exists()
+
+    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
+    assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0)).stops == []
+    h.end("abort")

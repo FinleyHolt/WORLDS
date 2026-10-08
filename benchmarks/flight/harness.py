@@ -235,23 +235,33 @@ class FlightHarness:
         """Open a mission at the launch pose and compile the instruction.
 
         Returns the tour to fly; an empty one means no Reasoner grounded a
-        stop, and :meth:`end` lands the row.
+        stop, and :meth:`end` lands the row. A compile that raises closes
+        the mission, and no row lands.
         """
         self._open_mission(**kw)
-        self._compile(kw["instruction"], first=True)
+        try:
+            self._compile(kw["instruction"], first=True)
+        except BaseException:
+            self._close()
+            raise
         return self.remaining()
 
     def resume(self, src_workdir: str | Path, **kw) -> Tour:
         """Open a mission and restore a prior compile's concept union and
         tour (``compile/turn_<NNNN>/`` under ``src_workdir``) instead of
-        paying for one. The mission writes only into its own workdir.
+        paying for one. The mission writes only into its own workdir; a
+        restore that raises closes it, and no row lands.
         """
         src = Path(src_workdir)
         self._open_mission(**kw)
         m = self._open()
-        summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
-        # The tour is the restored turn's own.
-        m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
+        try:
+            summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
+            # The tour is the restored turn's own.
+            m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
+        except BaseException:
+            self._close()
+            raise
         self._say("resume", f"turn {summary['turn']} from {src.name}: "
                             f"{len(summary['sam_concepts'])} concept(s), "
                             f"{len(m.feature_tour.viewpoints)} stop(s)")
@@ -365,13 +375,18 @@ class FlightHarness:
         rec = self._row(snap, reason)
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)
         self._say("ended", f"{reason}: commit={landed.get('commit_fid')} via {landed.get('commit_path')}")
+        self._close()
+        return landed
+
+    # -- internals ---------------------------------------------------------
+
+    def _close(self) -> None:
+        """Close the open mission without a row: its log handler goes."""
+        m = self._open()
         if m.log_handler is not None:
             logging.getLogger().removeHandler(m.log_handler)
             m.log_handler.close()
         self.mission = None
-        return landed
-
-    # -- internals ---------------------------------------------------------
 
     def _open(self) -> _Mission:
         if self.mission is None:
