@@ -101,10 +101,8 @@ def list_sensors() -> list[str]:
     return sorted(_REGISTRY.keys())
 
 
-def resolve_sensor(spec: str | None) -> SensorSpec | None:
-    """The registered ``SensorSpec`` named ``spec``; ``None`` for no name."""
-    if spec is None or spec == "":
-        return None
+def resolve_sensor(spec: str) -> SensorSpec:
+    """The registered ``SensorSpec`` named ``spec``."""
     if spec in _REGISTRY:
         return _REGISTRY[spec]
     raise ValueError(

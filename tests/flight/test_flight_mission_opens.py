@@ -33,7 +33,7 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(
         altitude_m=125.0,
-        altitude_cap_m=200.0, sensor=None,
+        altitude_cap_m=200.0, sensor="archer_imx290_nadir",
         success_radius_m=20.0, sam={},
     )
     h.out_root = tmp_path
@@ -51,7 +51,7 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
 
 def _bare_harness(tmp_path) -> FlightHarness:
     h = FlightHarness.__new__(FlightHarness)
-    h.cfg = SimpleNamespace(altitude_m=125.0, altitude_cap_m=200.0, sensor=None,
+    h.cfg = SimpleNamespace(altitude_m=125.0, altitude_cap_m=200.0, sensor="archer_imx290_nadir",
                             success_radius_m=20.0, sam={})
     h.out_root = tmp_path
     h.compiler = SimpleNamespace(workdir=None)
