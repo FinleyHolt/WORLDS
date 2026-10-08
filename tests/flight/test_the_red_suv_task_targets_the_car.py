@@ -17,7 +17,7 @@ from benchmarks.citynav.paths import REPO_ROOT
 
 def test_the_red_suv_target_is_the_committed_car():
     rows = json.loads((REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json").read_text())
-    (suv,) = [r for r in rows if r["flight"] == 4]
+    (suv,) = [r for r in rows if "red SUV" in r["descriptions"][0]]
     (target,) = suv["target_positions"]
     assert math.dist(target[:2], (805.0, 785.0)) < 1e-9
     assert suv["trajectory"][-1] == target

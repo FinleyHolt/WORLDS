@@ -72,7 +72,9 @@ def test_a_refused_frame_takes_the_nearest_registered_frames_shift(block):
     pose, seen = _served(block, frames)
     reg = seen["registration"]
     assert reg["applied"] and reg["source"] == "nearest" and reg["nearest_seq"] == 3 and reg["nearest_s"] == 2.0
-    assert reg["why"].startswith("the frame does not register: response")
+    # The refusal is the frame's own measurement, kept apart from the shift it took.
+    assert "why" not in reg and "response" not in reg
+    assert reg["measured"]["why"].startswith("the frame does not register: response")
     assert (pose["x"], pose["y"]) == pytest.approx((STOP[0] + MISS[0], STOP[1] + MISS[1]), abs=0.5)
 
 

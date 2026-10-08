@@ -261,8 +261,8 @@ class Recording:
         corners, registration, and the point it looked at before
         registration, which picked it, with that point's distance from
         ``xy``). A frame the map refuses takes the shift of the nearest
-        registered frame within :data:`NEAREST_S` (``source: nearest``),
-        else is served unshifted."""
+        registered frame within :data:`NEAREST_S` (``source: nearest``, its
+        own refusal under ``measured``), else is served unshifted."""
         b = self.boresight
         i = min(range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
         t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
@@ -270,8 +270,8 @@ class Recording:
         registration = self._registered(i, rgb)
         if registration["applied"]:
             registration["source"] = "measured"
-        else:
-            registration.update(self._nearest_registered(i))
+        elif nearest := self._nearest_registered(i):
+            registration = {**nearest, "measured": registration}
         if registration["applied"]:
             x, y = x + registration["shift_e_m"], y + registration["shift_n_m"]
         rgb, pose, corners = posed_frame(rgb, x=x, y=y, msl=z, ground_z=self.floor, heading_deg=heading,

@@ -85,6 +85,18 @@ def test_every_command_answers_in_order(tmp_path):
     assert stub.calls[-1][0] == "end"
 
 
+def test_a_json_line_that_is_not_an_object_is_an_error_and_the_mission_stays_open(tmp_path):
+    lines = ['{"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]}',
+             '"x"', '[1]', '7', 'null', '["at_stop"]', 'notjson', '{"cmd": "end", "reason": "commit"}',
+             '{"cmd": "shutdown"}']
+    stub = StubHarness(tmp_path)
+    out = io.StringIO()
+    assert serve(stub, io.StringIO("\n".join(lines) + "\n"), out) == 0
+    kinds = [json.loads(line)["event"] for line in out.getvalue().splitlines()]
+    assert kinds == ["ready", "transcript", "tour", *["error"] * 6, "ended", "bye"]
+    assert [c[0] for c in stub.calls] == ["start", "end"]
+
+
 def test_the_field_config_allows_the_judge_the_controls_extensions():
     """The paper's method allows the Judge two extensions; the field config
     flies the method, so it allows the control's count."""

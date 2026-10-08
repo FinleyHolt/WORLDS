@@ -43,6 +43,7 @@ def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str 
     out = CompileWorkdir(workdir, turn)
     for rid, plan in plans.items():
         rec = _finalize_reasoner(rid, plan, seed=7 + rid)
+        rec["interpret_plan"] = dict(plan)
         rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
         rec["questions"] = [{"id": f"r{rid}::q1", "kind": "leaf", "referent_fid": "parking_0"}]
         out.write_one_finalized(rec)
@@ -285,3 +286,28 @@ def test_the_revision_itself_resumes_its_own_turn(tmp_path: Path, loop) -> None:
     _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target")])})
     _write_turn(tmp_path, 1, {0: _plan([("red SUV", "target"), ("roof", "anchor")])}, words=revised)
     assert loop.restore_from_workdir(tmp_path, instruction=revised)["turn"] == 1
+
+
+def test_a_revision_after_a_resume_reuses_each_reasoners_interpret_plan(tmp_path: Path, loop, monkeypatch) -> None:
+    """The record ``run_ground_and_ask`` lands carries the Reasoner's
+    Interpret plan through the workdir, so the delta compile after a resume
+    serves Ask the same "Names to cover" as one after a fresh compile."""
+    from worlds.search import compile_turn
+    from worlds.search.reasoning import compiler
+    from worlds.search.reasoning.ask import expected_anchor_names
+
+    plan = _plan([("red SUV", "target"), ("parking garage", "anchor")])
+    plan["anchors"] = [{"name_or_concept": "Via Ortega Garage"}]
+    monkeypatch.setattr(compiler, "run_ground", lambda *a, **k: None)
+    monkeypatch.setattr(compiler, "run_ask", lambda *a, **k: SimpleNamespace(
+        receipt={"target_noun": "red SUV"},
+        observations=[{"target_fid": "parking_0", "question_ids": ["r0::q1"]}],
+        questions=[{"id": "r0::q1", "kind": "leaf", "referent_fid": "parking_0"}]))
+    rec, _ = compiler.run_ground_and_ask(SimpleNamespace(reasoner=SimpleNamespace(), plan=plan), ctx=None,
+                                         reasoner_id=0, examiner_enabled=True)
+    out = CompileWorkdir(tmp_path, 0)
+    out.write_one_finalized(rec)
+    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
+    loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
+    _, plans = compile_turn.delta_reuse(loop.state)
+    assert expected_anchor_names(plans.get(0) or {}) == expected_anchor_names(plan) != []

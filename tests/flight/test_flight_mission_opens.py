@@ -124,3 +124,20 @@ def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, 
     assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
                    target_xy=(30.0, 20.0)).stops == []
     assert h.end("abort")["metrics"]["steps_taken"] == 0
+
+
+def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abort(tmp_path, monkeypatch, stub_block):
+    """No compile produced a tour, so nothing flew: as the bench's
+    ``preflight_abort_rec``, no Judge runs and every success key is 0, even
+    for a launch within the ring."""
+    stub_block()
+    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
+    judged: list[int] = []
+    monkeypatch.setattr(harness, "judge_after_replay", lambda **kw: judged.append(1))
+    h = _bare_harness(tmp_path)
+    assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
+                   episode_id="m::1#0", target_xy=(15.0, 20.0)).stops == []
+    m = h.end("no_tour")["metrics"]
+    assert judged == []
+    assert (m["SR"], m["OSR"], m["spl_pos"], m["steps_taken"]) == (0, 0, 0.0, 0)
+    assert (m["ended_by"], m["turns"]) == ("no_tour", 0)
