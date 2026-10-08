@@ -70,8 +70,8 @@ class KinematicVehicle:
 
     xy: tuple[float, float]
     z: float
+    speed_mps: float
     heading_deg: float = 0.0
-    speed_mps: float = 5.0
     t: float = 0.0
 
     def pose(self) -> dict[str, float]:
@@ -108,8 +108,8 @@ def fly_one(
     taskings: list[tuple[float, str]],
     frames: Recording | None = None,
     max_offset_m: float = MAX_OFFSET_M,
-    speed_mps: float = 5.0,
-    hold_s: float = 3.0,
+    speed_mps: float,
+    hold_s: float,
     resume_from: str | None = None,
 ) -> dict:
     """Fly one mission to its row: start, legs, stops, revisions, commit.

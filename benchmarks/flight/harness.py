@@ -437,7 +437,7 @@ class FlightHarness:
         stops = ", ".join(str(vp.fid) for vp in m.feature_tour.viewpoints)
         self._say("compile", f"turn {seq}: {n_stops} stops in {wall:.0f} s: {stops}")
 
-    def _observe(self, frame_rgb: np.ndarray | None, frame_corners_xy: list | None = None):
+    def _observe(self, frame_rgb: np.ndarray | None, frame_corners_xy: list | None):
         m = self._open()
         cfg = self.cfg
         if frame_rgb is None:
