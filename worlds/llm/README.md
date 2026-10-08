@@ -38,7 +38,8 @@ Open first:
   to start.
 
 Also here: `structured_json.py` (reads the JSON object a structured step asked
-for out of content that opens with a think block), `vlm.py` (image content
+for out of content that opens with a think block or, at effort `none`, with
+the model's draft object ahead of the grammar-held one), `vlm.py` (image content
 parts for the multimodal Examiner), and `vendor/` (a tool-call parser vendored
 from vLLM).
 

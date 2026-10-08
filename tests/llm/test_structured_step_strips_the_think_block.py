@@ -37,6 +37,14 @@ def test_the_object_is_read(text: str):
     assert parse_structured_json(text) == _OBJ
 
 
+def test_back_to_back_objects_yield_the_last():
+    """At effort none the serve leaks the model's unconstrained draft into
+    the content ahead of the grammar-held answer; the answer is the last."""
+    assert parse_structured_json('{"answer": "26"}{"answer": 26}') == {"answer": 26}
+    assert parse_structured_json('{"answer": "26"}\n{"answer": 26} tail') == {"answer": 26}
+    assert parse_structured_json(_JSON + " {broken") == _OBJ
+
+
 @pytest.mark.parametrize("text", ["", "<think>\nonly thinking\n</think>\n", "no object here"])
 def test_no_object_still_raises(text: str):
     with pytest.raises(json.JSONDecodeError):
