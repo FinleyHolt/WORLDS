@@ -143,6 +143,8 @@ class _Mission:
     turns: int = 0
     #: The last compile turn landed or restored; each compile lands the next.
     last_turn: int = -1
+    #: Reasoners the transport lost in the last compile.
+    reasoners_lost_to_transport: int = 0
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
@@ -429,13 +431,14 @@ class FlightHarness:
         seq = m.last_turn = m.last_turn + 1
         t0 = time.perf_counter()
         try:
-            sl.update_compile(
+            result = sl.update_compile(
                 step_idx=seq, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
                 heading_deg=m.state.heading_deg, instruction=text, delta=not first,
             )
         except CompileInfraError as exc:
             self._say("compile", f"turn {seq} failed on infrastructure: {exc}")
             raise
+        m.reasoners_lost_to_transport = len(((result or {}).get("ensemble") or {}).get("lost_to_transport_rids") or [])
         m.state.belief_snapshot = sl.snapshot()
         wall = time.perf_counter() - t0
         tour_path = m.workdir / "compile" / f"turn_{seq:04d}" / "tour.json"
@@ -544,7 +547,8 @@ class FlightHarness:
         episode = SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy,
                                   start_xy=visits[0])
         if m.target_xy is not None and not m.toured:
-            rec = preflight_abort_rec(cfg=self.cfg, episode=episode, reasoners_lost_to_transport=0)
+            rec = preflight_abort_rec(cfg=self.cfg, episode=episode,
+                                      reasoners_lost_to_transport=m.reasoners_lost_to_transport)
         elif m.target_xy is not None:
             rec = score_row(
                 cfg=self.cfg, episode=episode,
