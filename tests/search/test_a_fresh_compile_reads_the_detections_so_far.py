@@ -1,7 +1,7 @@
 """A fresh compile's Interpret packet lists the detections flown so far.
 
 Before takeoff the log is empty and the brief is too; a flight that re-tasks
-with no Reasoner armed compiles afresh, and its Interpret reads each
+with no Reasoner alive compiles afresh, and its Interpret reads each
 detection's label, confidence and source tier, newest last.
 """
 
