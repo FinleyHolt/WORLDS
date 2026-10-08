@@ -33,12 +33,11 @@ def score_row(
     pred_xy: tuple[float, float],
     steps_taken: int,
     detected_nodes: int = 0,
-    final_xy: tuple[float, float] | None = None,
 ) -> dict:
-    """The row: the scores of the reached pose (the track's last, unless a
-    vehicle names ``final_xy``) and of ``pred_xy`` (the committed target),
-    the track itself, and what the episode's calls spent."""
-    final = final_xy if final_xy is not None else track[-1]
+    """The row: the scores of the reached pose (the track's last) and of
+    ``pred_xy`` (the committed target), the track itself, and what the
+    episode's calls spent."""
+    final = track[-1]
     metrics = score_goal_prediction_citynav_native(
         final_pos_xy=final,
         pred_xy=pred_xy,

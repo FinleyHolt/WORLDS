@@ -356,9 +356,9 @@ class FlightHarness:
 
     def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
         """Close the mission and land its row. ``pose`` is where the vehicle
-        ended, the row's ``final_pos_xy`` (not a visit). A mission ended with
-        no commit runs the Judge's forced schema first, as the bench does,
-        unless ``reason`` is ``"abort"``.
+        ended, the row's ``final_pos_xy``: it closes the track and is no
+        stop. A mission ended with no commit runs the Judge's forced schema
+        first, as the bench does, unless ``reason`` is ``"abort"``.
         """
         m = self._open()
         sl = m.search_loop
@@ -508,14 +508,16 @@ class FlightHarness:
 
     def _row(self, snap, reason: str) -> dict:
         """The mission's row: scored like a bench episode's
-        (``finish.score_row``) when the mission names a target, on the pose
-        the vehicle ended at; the stops it observed, how often the
-        instruction compiled, and how the mission ended beside it."""
+        (``finish.score_row``) when the mission names a target, on the track
+        the vehicle flew; the stops it observed, how often the instruction
+        compiled, and how the mission ended beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
-        track = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
-        # The track opens at the launch pose; every later point is a stop.
-        steps = max(0, len(track) - 1)
+        visits = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
+        # The visits open at the launch pose; every later one is a stop. The
+        # pose the vehicle ended at closes the track.
+        steps = max(0, len(visits) - 1)
+        track = visits if visits[-1] == final_xy else [*visits, final_xy]
         committed = snap.confirmed_target_xy
         pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
         if m.target_xy is not None:
@@ -524,7 +526,6 @@ class FlightHarness:
                 episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
                 track=track, pred_xy=pred_xy, steps_taken=steps,
                 detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
-                final_xy=final_xy,
             )
         else:
             rec = {

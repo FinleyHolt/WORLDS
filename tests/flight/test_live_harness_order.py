@@ -142,11 +142,10 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     assert d3.kind == "commit" and d3.fid == "parking_3" and d3.name == "the lot" and d3.xy == (31.0, 41.0)
     assert d3.commit_path == "judge"
     row = h.end("commit", {"x": 31, "y": 41})
-    # Three stops after the launch pose; the end pose is final_pos_xy and no
-    # visit (under the interleaved runner the aircraft at one mission's end
-    # is on another's leg).
+    # Three stops after the launch pose; the end pose closes the track (the
+    # commit leg) without counting as a stop.
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
-    assert row["visited_xy"][-1] == [50.0, 50.0] and row["final_pos_xy"] == [31.0, 41.0]
+    assert row["visited_xy"][-2:] == [[50.0, 50.0], [31.0, 41.0]] and row["final_pos_xy"] == [31.0, 41.0]
     assert engine.calls[-1] == "judge" and len(engine.calls) == 17
     rows = [json.loads(line) for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
     assert [r["kind"] for r in rows] == ["stop", "stop", "judge", "stop", "commit", "ended"]
@@ -173,3 +172,16 @@ def test_an_aborted_mission_with_no_commit_writes_no_decision(tmp_path, monkeypa
     row = h.end("abort")
     assert row["commit_fid"] == "parking_3"  # the stubbed write_attempt's, not a decision's
     assert not commit_decision_path(tmp_path).exists() and "judge" not in engine.calls
+
+
+def test_the_commit_leg_is_scored_with_the_track(tmp_path, monkeypatch):
+    # The only pose within the ring is the end pose: OSR reads it, and SPL
+    # pays for the leg flown to it.
+    h, _engine = _harness(tmp_path, monkeypatch, [])
+    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    row = h.end("commit", {"x": 31, "y": 41})
+    m = row["metrics"]
+    assert row["visited_xy"] == [[0.0, 0.0], [10.0, 20.0], [31.0, 41.0]] and m["steps_taken"] == 1
+    assert m["SR"] == 1 and m["OSR"] == 1
+    flown = np.hypot(10, 20) + np.hypot(21, 21)
+    assert m["spl_pos"] == round(np.hypot(31, 41) / flown, 4)
