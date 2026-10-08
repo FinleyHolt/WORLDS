@@ -6,8 +6,8 @@ prose after it), where ``json.loads`` would fail. At effort none it leaks the
 model's unconstrained draft object into the content ahead of the
 grammar-held one (``{"answer": "26"}{"answer": 26}``), and that draft may
 not decode. This skips a leading think block, decodes the last of
-back-to-back objects (or, past a draft that does not decode, the last object)
-and ignores what follows.
+back-to-back objects (or, past a draft that does not decode, the object that
+follows it and closes the content) and ignores what follows.
 """
 
 from __future__ import annotations
@@ -39,9 +39,11 @@ def parse_structured_json(text: str) -> tuple[dict, str]:
     leading think block, and ``text`` with the draft ahead of that object cut
     (``text`` itself when there was none).
 
-    A draft that does not decode (cut off, a trailing comma, prose with a
-    brace) is skipped: the answer is then the last object after it.
-    Raises ``json.JSONDecodeError`` when no JSON object follows.
+    A draft that does not decode (a trailing comma, prose with a brace) is
+    skipped when it ends in ``}``: the answer is then the object that follows
+    it directly and closes the content. Raises ``json.JSONDecodeError`` when
+    no JSON object follows, and on an answer cut off or malformed with no
+    such object after it.
     """
     body = after_think(text)
     first = body.find("{")
@@ -59,14 +61,17 @@ def parse_structured_json(text: str) -> tuple[dict, str]:
             held = len(body) - len(rest)
             end = held + n
     except json.JSONDecodeError as draft_error:
-        held, k = -1, first
-        while (k := body.find("{", k + 1)) >= 0:
+        held = first
+        while (held := body.find("{", held + 1)) >= 0:
+            if not body[:held].rstrip().endswith("}"):
+                continue
             try:
-                value, end = decoder.raw_decode(body, k)
+                value, end = decoder.raw_decode(body, held)
             except json.JSONDecodeError:
                 continue
-            held, k = k, end - 1
-        if held < 0:
+            if not body[end:].strip():
+                break
+        else:
             raise draft_error
     if held == first:
         return value, text
