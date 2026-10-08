@@ -451,7 +451,7 @@ policy seam of §7 is untouched.
 What differs from the bench, on purpose: the vehicle perceives and grades
 one stop at a time, and a revised instruction recompiles from the vehicle's
 pose and replaces the tour, continuing the live Reasoners under the
-mission's concept union (a recompile with no Reasoner armed adds its union
+mission's concept union (a recompile with no Reasoner alive adds its union
 to the segmenter's concepts). Rows land through
 `record.write_attempt` under one `run_manifest.json` per out root, so
 `run_report` reads a flight root the way it reads a bench run, with one

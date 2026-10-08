@@ -388,7 +388,7 @@ Reasoners and Judge, and rows scored and landed as a bench episode's, so
 the control. Two things differ on purpose: the vehicle perceives and grades
 one stop at a time, and a revision replaces the tour, its compile
 continuing the live Reasoners under the mission's concept union, a
-recompile with no Reasoner armed adding its union to the segmenter's ([`worlds/README.md`
+recompile with no Reasoner alive adding its union to the segmenter's ([`worlds/README.md`
 §8](worlds/README.md#8-the-same-method-flown-by-a-vehicle)).
 
 With the CityNav setup above (the bake, the rasters, the split and both

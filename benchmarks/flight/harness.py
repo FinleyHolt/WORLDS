@@ -17,7 +17,7 @@ owns the vehicle:
 Every call reuses the bench's engine and phase order, one stop at a time.
 Two differences: a revised instruction replaces the tour from the
 vehicle's pose, and its compile continues the live Reasoners under the
-mission's concept union; a recompile with no Reasoner armed adds its union
+mission's concept union; a recompile with no Reasoner alive adds its union
 to the segmenter's concepts. Rows and the manifest land as the bench's do, so
 ``run_report`` reads a flight root (a sortie that flew only some missions
 needs ``--allow-partial``).
