@@ -167,10 +167,7 @@ def read_prior_percepts(
         and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
     ][:MAX_PRIORS_READ]
     for fid in in_view:
-        try:
-            cells = cache.read_cells(fid)
-        except KeyError:
-            continue
+        cells = cache.read_cells(fid)
         region = footprint_region(cells, bounds_min, cell_size_m, corners, (h, w))
         if region is None or region.area < MIN_VALID_MASK_PIXELS:
             continue
