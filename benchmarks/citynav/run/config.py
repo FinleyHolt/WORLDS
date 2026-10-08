@@ -348,7 +348,7 @@ def load_config(path: str | Path) -> RunConfig:
             if isinstance(value, (str, bool)) or parse(value) != value:
                 raise ValueError("must be a number in the config, not a string, a bool, "
                                  "or a fraction where an integer is read")
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise RuntimeError(f"{p}: {key}={value!r}: {exc}") from None
     _export_yaml_env(data)
     # The effective values, shell overrides included, as their readers parse them.
