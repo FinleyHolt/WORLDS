@@ -1,7 +1,7 @@
 """The cells path must reproduce the rasterising path on real CityNav bakes.
 
-``MaskCache`` stores footprints as cell lists, and the bake and the
-runtime upsert hand it cells directly rather than a rasterised (H, W)
+``MaskCache`` stores footprints as cell lists, and the prior graph's build
+and the runtime upsert hand it cells directly rather than a rasterised (H, W)
 mask for it to scan back. That is what keeps a cumulative ingest linear
 in mapped area instead of quadratic, and it is only safe if the two
 routes agree exactly. SR is a function of the graph, and the graph is a

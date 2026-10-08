@@ -175,7 +175,7 @@ def test_sparse_matches_dense_edge_columns():
 # ---------------------------------------------------------------------
 # cells_from_source must be interchangeable with rasterise-then-scan.
 #
-# The cache stores cells, so the bake and the runtime upsert hand it
+# The cache stores cells, so the prior graph's build and the runtime upsert hand it
 # cells directly rather than a full-grid mask for it to scan back. That
 # is what keeps a cumulative ingest linear in mapped area, and it is
 # safe only if the two agree exactly.

@@ -15,10 +15,10 @@ Open first:
   adjacent edges and its mask cache.
 - `runtime.py`: runtime-detection upsert: a tracked detection matches its
   earlier node or becomes a new `detected_<N>` node, and its edges come from
-  the same rule table as the bake's.
+  the same rule table as the prior graph's build.
 
-Supporting: `edge_ops.py` (the relation rule table the bake and the upsert
-share), `cell_index.py` (sparse footprint cells), `mask_cache.py`
+Supporting: `edge_ops.py` (the relation rule table the prior graph's build and the
+upsert share), `cell_index.py` (sparse footprint cells), `mask_cache.py`
 (the footprint stack edges are computed against), `voxels.py`
 (voxel-set helpers for the track matcher).
 

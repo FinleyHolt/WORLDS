@@ -15,7 +15,7 @@ detection merges into a prior feature. Every upsert below runs these steps:
   insert           an unmatched detection becomes a new ``detected_<N>``
                    node (:func:`_insert`).
   relation update  the node's footprint relations against its grid
-                   neighbourhood, by the bake's rule table
+                   neighbourhood, by the prior build's rule table
                    (:mod:`worlds.sws.graph.runtime_edges`).
 
 A runtime node carries ``provenance="detected"``. The one write perception

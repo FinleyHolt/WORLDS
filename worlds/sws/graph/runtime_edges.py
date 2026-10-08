@@ -1,7 +1,8 @@
 """Relation update: a runtime node's footprint relations, written into the SWS graph.
 
 Paper §III-B, "Spatial relations": a runtime node gets the same *contains* /
-*overlaps* / *adjacent* relations as the bake, from the same rule table
+*overlaps* / *adjacent* relations as the prior graph's build
+(:func:`worlds.sws.graph.builder.build_object_graph`), from the same rule table
 (:mod:`worlds.sws.graph.edge_ops`). After every insert or footprint change in
 :mod:`worlds.sws.graph.runtime`, the node's stale edges are purged and its row
 is scored against its own grid neighbourhood, so an upsert's cost does not

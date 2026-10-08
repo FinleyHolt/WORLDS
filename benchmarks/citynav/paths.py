@@ -129,7 +129,7 @@ def assert_available(split: str) -> None:
             f"CityNav data not found under {citynav_root()}.\n"
             "Fetch and bake it:\n"
             "  scripts/fetch_upstream.sh   # CityNav splits + SensatUrban\n"
-            "  scripts/bake_data.sh        # rasterize observations + bake tile graphs\n"
+            "  scripts/bake_data.sh        # rasterize observations + bake the block features\n"
             "Override the root via CITYNAV_ROOT=<path>.\n\n"
             f"Missing: {split_file}"
         )

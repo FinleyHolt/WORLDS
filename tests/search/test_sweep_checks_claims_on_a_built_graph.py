@@ -1,4 +1,4 @@
-"""The sweep's deterministic checks read the graph the bake builds.
+"""The sweep's deterministic checks read the graph ``build_object_graph`` builds.
 
 The paper's spatial claims are "answered by geometric computation on the
 graph, independently of the vision model", in every arm. The sweep places a

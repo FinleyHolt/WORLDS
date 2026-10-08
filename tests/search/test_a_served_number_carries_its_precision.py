@@ -6,7 +6,7 @@ Inspect answer is rounded as it is rendered for the model: metres and
 degrees to one decimal, a world position to two, a fuzzy score to two, a
 fraction or a confidence to three. The tools rank and sort before the
 render, at full precision, and the render never reorders a row. The block
-is baked by the bake's own builder, written and read back, with one runtime
+is built by ``build_object_graph``, written and read back, with one runtime
 detection on it and the drone overhead.
 """
 

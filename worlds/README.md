@@ -65,7 +65,7 @@ means.
   No CityRefer object, name, description or type reaches a bake, a tool or a
   prompt, and `tests/citynav/test_prior_is_osm_only.py` keeps it there; the
   scorer reads each target off the split row (`target_positions`). Footprint relations are
-  baked into the graph's edges and built for runtime detections at upsert;
+  built into the graph's edges at load and built for runtime detections at upsert;
   distances and bearings come from centroids at tool-call time.
 - The sensor is the hole-free ortho at native resolution. The view square is
   upstream's (`side = 2·(altitude − ground)`), resampled to `rgb_upscale_px`;
@@ -144,7 +144,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | --- | --- |
 | Structured World State (SWS) graph G=(O,E) | `worlds/sws/graph/model.py` (`ObjectGraph`, `MapObject`, `SpatialEdge`) |
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
-| Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
+| Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the graph build (`builder`) and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class); the upserts in `worlds/sws/graph/runtime.py` (merge, insert), over `runtime_match.py` (match by track id, then 3D coverage of a runtime node of its class; a detection on none of the tile's cells, by the nearest same-class centroid within 3 m; never a prior node) and `runtime_edges.py` (the relation update); bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/compiler.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |

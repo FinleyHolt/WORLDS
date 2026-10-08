@@ -327,7 +327,7 @@ def chat_serve(served_spec, monkeypatch):
 def engine(tmp_path, chat_serve):
     """``engine(nodes, reasoners=[...], instruction=..., cfg=..., features=...)``:
     a started ``SearchLoop`` over a block whose graph holds ``nodes`` (or is
-    baked from ``features`` by the bake's own builder, written and read back
+    built from ``features`` by ``build_object_graph``, written and read back
     as a run loads it), with a mask cache as
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
