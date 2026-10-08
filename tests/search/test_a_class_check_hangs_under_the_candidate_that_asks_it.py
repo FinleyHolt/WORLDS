@@ -45,7 +45,7 @@ def test_a_class_record_hangs_under_its_referent_and_the_candidate_that_asks_it(
     state = _State(runtime_graph=graph)
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": [0]}, "reasoners": [
         {"reasoner_id": 0, "_persistent_reasoner": object(), "tour_plan_observations": OBSERVATIONS,
-         "questions": LEAVES}]}, instruction="the red car west of the lot")
+         "questions": LEAVES}]}, instruction="the red car west of the lot", turn=0)
     covering = {"detected_0": {"red car"}, "detected_1": {"blue car"}, "parking_0": {"car"}}
     monkeypatch.setattr(cross_pollinate, "classes_covering_objects", lambda graph, labels: covering)
 

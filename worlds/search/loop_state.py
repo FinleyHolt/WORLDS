@@ -147,7 +147,8 @@ class _State:
     sam_concepts: list[str] = field(default_factory=list)
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
-    # Compile turns that kept at least one Reasoner.
+    # One past the last compile turn that kept a Reasoner: the alive
+    # Reasoners' turn is ``compile_seq - 1``.
     compile_seq: int = 0
     # Reasoner stop rounds that ended with no ranking after the transport's
     # retries; the episode goes on and the row counts them.

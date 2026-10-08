@@ -43,7 +43,7 @@ def test_a_rejected_reasoners_objects_and_leaves_are_not_swept():
     state = _State(runtime_graph=graph)
     # Reasoner 1 holds a conversation but its plan was rejected.
     compile_turn.arm_reasoners(state, _compile([0], [_reasoner(0, "buildings_0"), _reasoner(1, "buildings_2")]),
-                               instruction="the building west of the depot")
+                               instruction="the building west of the depot", turn=0)
 
     def world_xy(fid: str) -> tuple[float, float]:
         r, c = graph.nodes[fid].centroid
@@ -57,6 +57,6 @@ def test_a_rejected_reasoners_objects_and_leaves_are_not_swept():
 
 def test_arming_a_later_compile_replaces_the_question_forests():
     state = _State(runtime_graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
-    compile_turn.arm_reasoners(state, _compile([0, 1], [_reasoner(0, "a"), _reasoner(1, "b")]), instruction="x")
-    compile_turn.arm_reasoners(state, _compile([2], [_reasoner(2, "c")]), instruction="y")
+    compile_turn.arm_reasoners(state, _compile([0, 1], [_reasoner(0, "a"), _reasoner(1, "b")]), instruction="x", turn=0)
+    compile_turn.arm_reasoners(state, _compile([2], [_reasoner(2, "c")]), instruction="y", turn=1)
     assert sorted(state.reasoner_questions) == [2]

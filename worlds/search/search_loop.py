@@ -249,7 +249,7 @@ class SearchLoop:
                 [*self.state.sam_concepts, *(result.get("sam_concepts_union") or [])]))
             if self._sam_concept_setter is not None:
                 self._sam_concept_setter(self.state.sam_concepts)
-            compile_turn.arm_reasoners(self.state, result, instruction=instruction)
+            compile_turn.arm_reasoners(self.state, result, instruction=instruction, turn=step_idx)
         return result
 
     def restore_from_workdir(

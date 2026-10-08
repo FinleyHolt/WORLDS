@@ -141,6 +141,8 @@ class _Mission:
     feature_tour: FeatureTour = field(default_factory=FeatureTour.empty)
     frame_counter: int = 0
     turns: int = 0
+    #: The last compile turn landed or restored; each compile lands the next.
+    last_turn: int = -1
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
@@ -268,6 +270,7 @@ class FlightHarness:
             summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
             # The tour is the restored turn's own.
             m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
+            m.last_turn = int(summary["turn"])
         except BaseException:
             self._close()
             raise
@@ -423,7 +426,7 @@ class FlightHarness:
     def _compile(self, text: str, *, first: bool) -> None:
         m = self._open()
         sl = m.search_loop
-        seq = 0 if first else int(sl.state.compile_seq)
+        seq = m.last_turn = m.last_turn + 1
         t0 = time.perf_counter()
         try:
             sl.update_compile(
@@ -445,7 +448,7 @@ class FlightHarness:
             # tour being flown.
             if first:
                 m.feature_tour = FeatureTour.empty()
-            stands = "no tour" if first else "the tour stands"
+            stands = "the tour stands" if m.feature_tour.viewpoints else "no tour"
             self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; {stands}")
             return
         m.feature_tour = FeatureTour.from_tour_json(m.workdir)

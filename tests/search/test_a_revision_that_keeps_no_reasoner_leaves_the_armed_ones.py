@@ -23,13 +23,13 @@ def _reasoner(rid: int) -> dict:
 def test_a_failed_revision_keeps_the_armed_reasoners():
     state = _State(runtime_graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": [0, 1]}, "reasoners": [_reasoner(0), _reasoner(1)]},
-                               instruction="find the car")
+                               instruction="find the car", turn=0)
     armed, alive = dict(state.reasoners), set(state.reasoner_alive_rids)
     assert alive == {0, 1}
     state.stop_round_seq = 1
     state.reasoner_stop_history[0].append({"stop": 0})
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": []}, "reasoners": [_reasoner(0)],
-                                       "error": "Ask answered 400"}, instruction="the car is on the roof")
+                                       "error": "Ask answered 400"}, instruction="the car is on the roof", turn=1)
     assert state.reasoners == armed and state.reasoner_alive_rids == alive
     assert state.stop_round_seq == 1 and state.reasoner_stop_history[0] == [{"stop": 0}]
     assert state.compile_seq == 1 and state.last_intel_text == "find the car"
@@ -38,7 +38,7 @@ def test_a_failed_revision_keeps_the_armed_reasoners():
 def test_a_first_compile_that_keeps_none_arms_none_alive():
     state = _State(runtime_graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": []}, "reasoners": [_reasoner(0)]},
-                               instruction="find the car")
+                               instruction="find the car", turn=0)
     assert sorted(state.reasoners) == [0] and state.reasoner_alive_rids == set() and state.compile_seq == 0
 
 
@@ -49,7 +49,7 @@ def test_a_revision_continues_only_the_alive_reasoners():
     state = _State(runtime_graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     dropped = {**_reasoner(1), "dropped": True, "dropped_reason": "ask_invalid"}
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": [0]}, "reasoners": [_reasoner(0), dropped]},
-                               instruction="find the car")
+                               instruction="find the car", turn=0)
     assert sorted(state.reasoners) == [0, 1] and state.reasoner_alive_rids == {0}
     reasoners, _plans = compile_turn.delta_reuse(state)
     assert sorted(reasoners) == [0]

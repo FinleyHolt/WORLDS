@@ -120,11 +120,11 @@ def arm(state: Any, lineup: dict[int, tuple[Any, dict]], *, alive_rids: set[int]
     }
 
 
-def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
-    """Fold one compile's result into the state. Caller holds the lock.
+def arm_reasoners(state: Any, result: dict, *, instruction: str, turn: int) -> None:
+    """Fold compile turn ``turn``'s result into the state. Caller holds the lock.
 
     A turn that kept a Reasoner, without error, counts as a compile of
-    ``instruction``. Every Reasoner returned with a persistent conversation
+    ``instruction``, and ``compile_seq`` names it. Every Reasoner returned with a persistent conversation
     is armed (:func:`arm`); the ones the race kept are alive. A turn that
     kept none while Reasoners are alive leaves them armed, with the tour
     they planned.
@@ -136,7 +136,7 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
         return
 
     if (ensemble.get("alive_rids") or []) and not result.get("error"):
-        s.compile_seq += 1
+        s.compile_seq = int(turn) + 1
         s.last_intel_text = instruction
 
     record_target(s, result.get("receipt"))

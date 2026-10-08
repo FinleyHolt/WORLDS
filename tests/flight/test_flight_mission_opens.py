@@ -154,3 +154,60 @@ def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abor
     assert judged == []
     assert (m["SR"], m["OSR"], m["spl_pos"], m["steps_taken"]) == (0, 0, 0.0, 0)
     assert (m["ended_by"], m["turns"]) == ("no_tour", 0)
+
+
+class _ScriptedCompiler:
+    """Lands each compile in ``compile/turn_<step_idx>/`` as the compiler
+    does, keeping a Reasoner (with one stop) only where ``keeps`` says."""
+
+    def __init__(self, keeps: list[bool]):
+        self.workdir = None
+        self.keeps = list(keeps)
+        self.turns: list[int] = []
+
+    def compile(self, ci, **_kw):
+        self.turns.append(int(ci.step_idx))
+        keep = self.keeps.pop(0)
+        stops = [{"stop_id": "stop_000", "observations": [],
+                  "pose": {"x": 1.0, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}] if keep else []
+        turn = self.workdir / "compile" / f"turn_{ci.step_idx:04d}"
+        turn.mkdir(parents=True, exist_ok=True)
+        (turn / "tour.json").write_text(json.dumps({"operator_text": ci.mission["instruction"], "stops": stops}))
+        return {"ensemble": {"alive_rids": [0] if keep else []},
+                "reasoners": [{"reasoner_id": 0, "_persistent_reasoner": object()}]}
+
+
+def test_each_compile_lands_its_own_turn(tmp_path, stub_block):
+    """A compile that keeps no Reasoner keeps its turn: the next compile
+    lands the next one, and a tour compiled after it is that turn's. The
+    transcript says there is no tour until one is compiled. Vacuity floor:
+    three compiles ran."""
+    stub_block()
+    h = _bare_harness(tmp_path)
+    h.compiler = _ScriptedCompiler([False, False, True])
+    h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert h.tasking("the car is red").stops == []
+    said = [json.loads(line)["said"] for line in (h.mission.workdir / "conversation.jsonl").read_text().splitlines()]
+    assert said[-1].endswith("; no tour")
+    tour = h.tasking("the car is a red SUV")
+    assert h.compiler.turns == [0, 1, 2]
+    texts = [json.loads((h.mission.workdir / "compile" / f"turn_{t:04d}" / "tour.json").read_text())["operator_text"]
+             for t in (0, 1, 2)]
+    assert texts == ["find the car", "the car is red", "the car is a red SUV"]
+    assert (tour.turn, [s.stop_id for s in tour.stops]) == (2, ["stop_000"])
+    assert h.mission.search_loop.state.compile_seq == 3
+    h.end("abort")
+
+
+def test_a_compile_after_a_resume_lands_the_turn_after_the_restored_one(tmp_path, stub_block):
+    from tests.search.test_resume_from_workdir import INSTRUCTION, _plan, _write_turn
+
+    stub_block()
+    src = tmp_path / "src"
+    _write_turn(src, 3, {0: _plan([("red SUV", "target")])})
+    h = _bare_harness(tmp_path / "out")
+    h.compiler = _ScriptedCompiler([True])
+    h.compiler.vllm_url, h.compiler.api_key, h.compiler.model, h.compiler.sensor_description = "u", "", "m", ""
+    h.resume(src, instruction=INSTRUCTION, map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert h.tasking("the SUV is by the gym").turn == 4 and h.compiler.turns == [4]
+    h.end("abort")
