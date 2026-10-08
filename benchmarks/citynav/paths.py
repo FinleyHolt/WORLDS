@@ -103,6 +103,10 @@ LOCAL_SPLITS: dict[str, Path] = {
 
 
 def split_path(split: str) -> Path:
+    """The file a split name reads; a path to an existing ``.json`` file is
+    a split of its own (a missions file)."""
+    if split.endswith(".json") and Path(split).is_file():
+        return Path(split).resolve()
     if split in LOCAL_SPLITS:
         return LOCAL_SPLITS[split]
     if split not in SPLIT_FILES:
