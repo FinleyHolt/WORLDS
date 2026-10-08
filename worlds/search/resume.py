@@ -15,8 +15,11 @@ marked compiled.
 
 A rebuilt Reasoner has no round-0 transcript, and the per-stop packet never
 repeats the instruction, so each is seeded with one user turn naming the
-instruction and the union it committed to. A turn compiled for other words
-is refused, and the in-flight commit is never restored: a resumed flight
+instruction and the union it committed to. The turn restored is the latest
+one compiled for the asked instruction, so a mission revised in flight
+resumes under its original words at the turn compiled for them, and its
+revision lands as a tasking again; a workdir with no turn for the asked
+words is refused. The in-flight commit is never restored: a resumed flight
 starts before its first stop.
 """
 
@@ -54,8 +57,7 @@ def restore_from_workdir(
         raise FileNotFoundError(f"resume workdir not found: {src}")
     compile_root = src / "compile"
 
-    turn, records, sam_concepts = _latest_restorable_turn(compile_root)
-    _refuse_other_words(compile_root, turn, instruction)
+    turn, records, sam_concepts = _latest_restorable_turn(compile_root, instruction)
 
     # The Reasoners a fresh compile keeps; the Judge's floor reads their bindings.
     restored: dict[int, dict] = {
@@ -115,44 +117,52 @@ def _concept_union(records: list[dict]) -> list[str]:
     ])
 
 
-def _latest_restorable_turn(compile_root: Path) -> tuple[int, list[dict], list[str]]:
-    """The highest turn that kept a Reasoner and whose concept union, rebuilt
-    as a fresh compile builds it, names at least one SAM concept: the turn,
-    its records and that union. Any other turn is skipped."""
+def _latest_restorable_turn(compile_root: Path, instruction: str) -> tuple[int, list[dict], list[str]]:
+    """The highest turn compiled for ``instruction`` that kept a Reasoner
+    and whose concept union, rebuilt as a fresh compile builds it, names at
+    least one SAM concept: the turn, its records and that union. A turn
+    compiled for other words is skipped, and when only such turns are
+    restorable the resume is refused: restoring one would fly its plan
+    under ``instruction``, with ``should_compile`` declining to recompile."""
     turns = sorted(
         int(m.group(1))
         for p in (compile_root.iterdir() if compile_root.is_dir() else [])
         if (m := re.match(r"turn_(\d+)$", p.name))
     )
+    other: tuple[int, str] | None = None
     for turn in reversed(turns):
         records = _turn_records(compile_root, turn)
         union = _concept_union(records)
-        if union and any(_is_alive_finalized(r) for r in records):
-            return turn, records, union
+        if not (union and any(_is_alive_finalized(r) for r in records)):
+            continue
+        words = _turn_words(compile_root, turn)
+        if words and words != instruction.strip():
+            other = other or (turn, words)
+            continue
+        return turn, records, union
+    if other is not None:
+        raise ValueError(
+            "resume refused: the latest compile under "
+            f"{compile_root / f'turn_{other[0]:04d}'} was made for a different instruction, "
+            "and no turn for the asked one.\n"
+            f"  on disk: {other[1][:160]!r}\n"
+            f"  asked  : {instruction.strip()[:160]!r}\n"
+            "Recompile, or resume with the instruction a turn was compiled for."
+        )
     raise FileNotFoundError(
         f"no turn under {compile_root} kept a reasoner and names "
         "restorable sam_concepts"
     )
 
 
-def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None:
-    """Raise when turn ``turn``'s ``tour.json`` records a different
-    instruction: restoring it would fly the old plan under the new words,
-    with ``should_compile`` declining to recompile."""
-    tour_path = compile_root / f"turn_{turn:04d}" / "tour.json"
-    if tour_path.is_file():
-        try:
-            stored = str(json.loads(tour_path.read_text()).get("operator_text") or "")
-        except (OSError, ValueError):
-            stored = ""
-        if stored and stored.strip() != instruction.strip():
-            raise ValueError(
-                "resume refused: the compile under "
-                f"{tour_path.parent} was made for a different instruction.\n"
-                f"  on disk: {stored.strip()[:160]!r}\n"
-                f"  asked  : {instruction.strip()[:160]!r}\n"
-                "Recompile, or resume a workdir whose words match."
-            )
+def _turn_words(compile_root: Path, turn: int) -> str:
+    """The instruction turn ``turn``'s ``tour.json`` records; empty when it
+    records none."""
+    try:
+        doc = json.loads((compile_root / f"turn_{turn:04d}" / "tour.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(doc.get("operator_text") or "").strip()
 
 
 def _arm_restored(

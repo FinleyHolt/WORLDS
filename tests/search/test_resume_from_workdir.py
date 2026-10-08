@@ -263,3 +263,25 @@ def test_a_turn_that_kept_no_reasoner_is_never_the_one_restored(tmp_path: Path, 
     summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
     assert summary["turn"] == 0 and summary["reasoners_armed"] == [0]
     assert summary["sam_concepts"] == ["red suv"]
+
+
+def test_a_revised_mission_resumes_the_turn_compiled_for_the_asked_words(tmp_path: Path, loop) -> None:
+    """A mission's identity is its original instruction: a workdir whose
+    later turn was a revision resumes, under the original words, the
+    latest turn compiled for them; the revision then lands as a tasking
+    again. Words no turn was compiled for are refused, naming the latest
+    turn's."""
+    revised = "Find my red SUV. It is on the roof now."
+    _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target")])})
+    _write_turn(tmp_path, 1, {0: _plan([("red SUV", "target"), ("roof", "anchor")])}, words=revised)
+    assert loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)["turn"] == 0
+    assert loop.should_compile(revised) is True
+    with pytest.raises(ValueError, match="roof now"):
+        loop.restore_from_workdir(tmp_path, instruction="Fly to the pool.")
+
+
+def test_the_revision_itself_resumes_its_own_turn(tmp_path: Path, loop) -> None:
+    revised = "Find my red SUV. It is on the roof now."
+    _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target")])})
+    _write_turn(tmp_path, 1, {0: _plan([("red SUV", "target"), ("roof", "anchor")])}, words=revised)
+    assert loop.restore_from_workdir(tmp_path, instruction=revised)["turn"] == 1
