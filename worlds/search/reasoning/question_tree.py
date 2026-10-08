@@ -17,7 +17,6 @@ Ask's grounding repair quotes the drop records back to the Reasoner
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -39,27 +38,8 @@ _QUESTION_COMPOSITION_RULES = {"AND", "OR", "WEIGHTED_AND"}
 
 
 def coerce_array_arg(raw: Any) -> list:
-    """Coerce an LLM-emitted array argument to a list: a list as is, a
-    JSON string decoded (the decoder occasionally accepts an array encoded
-    as a string), a lone dict wrapped, anything else ``[]``."""
-    if isinstance(raw, list):
-        return raw
-    if isinstance(raw, str):
-        s = raw.strip()
-        if not s:
-            return []
-        try:
-            parsed = json.loads(s)
-        except (TypeError, ValueError):
-            return []
-        if isinstance(parsed, list):
-            return parsed
-        if isinstance(parsed, dict):
-            return [parsed]
-        return []
-    if isinstance(raw, dict):
-        return [raw]
-    return []
+    """An array field of the Ask answer as a list; ``[]`` when it is not one."""
+    return raw if isinstance(raw, list) else []
 
 
 @dataclass
