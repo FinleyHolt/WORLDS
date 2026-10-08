@@ -102,11 +102,19 @@ def _fmt_env(value) -> str:
 
 
 def _positive(raw: str) -> float:
-    """Seconds a wait can take: above zero and at most
-    ``threading.TIMEOUT_MAX`` (refuses NaN and infinity)."""
+    """Above zero and at most ``threading.TIMEOUT_MAX``, the longest a wait
+    can take in seconds (refuses NaN and infinity)."""
     value = float(raw)
     if not 0 < value <= threading.TIMEOUT_MAX:
-        raise ValueError("must be a positive number of seconds, at most threading.TIMEOUT_MAX")
+        raise ValueError("must be a positive number, at most threading.TIMEOUT_MAX")
+    return value
+
+
+def _fraction(raw: str) -> float:
+    """A number in [0, 1] (refuses NaN)."""
+    value = float(raw)
+    if not 0 <= value <= 1:
+        raise ValueError("must be a number in [0, 1]")
     return value
 
 
@@ -199,8 +207,9 @@ POLICIES: dict[str, str | None] = {
 
 def _key_problem(data: dict, p: Path) -> str | None:
     """Why the config at ``p`` is refused (a key nothing reads, at the top
-    level or in the ``compact``, ``ensemble`` and ``sam`` blocks, or a key
-    the chain does not supply), or ``None``."""
+    level or in the ``compact``, ``ensemble`` and ``sam`` blocks, one of
+    those blocks that is not a mapping, or a key the chain does not supply),
+    or ``None``."""
     fields = [f.name for f in dataclasses.fields(RunConfig)]
     blocks = (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV), ("sam", _SAM_KEYS))
     unknown = set(data) - set(fields)
@@ -208,13 +217,14 @@ def _key_problem(data: dict, p: Path) -> str | None:
         return (f"{p}: unknown config key(s) {sorted(unknown)}; RunConfig "
                 "(benchmarks/citynav/run/config.py) reads none of them, so remove them.")
     for block, known in blocks:
-        stray = set(data.get(block) or {}) - set(known)
+        if block in data and not isinstance(data[block], dict):
+            return f"{p}: {block} must be a mapping of {sorted(known)}, not {data[block]!r}"
+        stray = set(data.get(block, {})) - set(known)
         if stray:
             return f"{p}: unknown {block} key(s) {sorted(stray)}; this release reads {sorted(known)}."
     missing = [name for name in fields if name not in data]
     for block, known in blocks:
-        have = data.get(block) if isinstance(data.get(block), dict) else {}
-        missing += [f"{block}.{k}" for k in known if k not in have]
+        missing += [f"{block}.{k}" for k in known if k not in data.get(block, {})]
     if missing:
         return (f"{p}: missing key(s) {missing}; every key is the config's: add them "
                 "to it, or name configs/citynav.yaml as its base.")
@@ -293,7 +303,10 @@ def resolve_config(path: str | Path) -> ResolvedConfig:
 def load_config(path: str | Path) -> RunConfig:
     """The run config at ``path``, merged, checked and loaded, with its
     env-read knobs exported. Refuses an unknown or missing key
-    (:func:`_key_problem`) and an effective value its reader would refuse."""
+    (:func:`_key_problem`); the policy, the replay budget, the success
+    radius, the altitudes, the model-input side, the stop-round deadline and
+    the ``sam`` values out of their readers' range; and an arm flag's
+    effective value (shell overrides included) its reader would refuse."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
@@ -310,10 +323,20 @@ def load_config(path: str | Path) -> RunConfig:
             f"{p}: rgb_upscale_px={cfg.rgb_upscale_px!r}: the model-input side is a whole "
             f"number of px, at least one SAM tile ({SAM_INPUT_SIZE})."
         )
-    try:
-        _positive(cfg.stop_round_deadline_s)
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError(f"{p}: stop_round_deadline_s={cfg.stop_round_deadline_s!r}: {exc}") from None
+    for key, value, parse in [
+        ("stop_round_deadline_s", cfg.stop_round_deadline_s, _positive),
+        ("max_steps", cfg.max_steps, _integer(1)),
+        ("success_radius_m", cfg.success_radius_m, _positive),
+        ("altitude_m", cfg.altitude_m, _positive),
+        ("altitude_cap_m", cfg.altitude_cap_m, _positive),
+        *[(f"sam.{k}", cfg.sam[k], _fraction) for k in ("score_threshold", "sahi_overlap", "sahi_nms_iou")],
+        ("sam.min_area_px", cfg.sam["min_area_px"], _integer(0)),
+        ("sam.max_per_step", cfg.sam["max_per_step"], _integer(1)),
+    ]:
+        try:
+            parse(value)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"{p}: {key}={value!r}: {exc}") from None
     _export_yaml_env(data)
     # The effective values, shell overrides included, as their readers parse them.
     from worlds.search.loop_state import SearchLoopConfig

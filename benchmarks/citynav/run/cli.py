@@ -40,6 +40,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import (
+    DEFAULT_TILE_BAKE,
     REPO_ROOT,
     SPLIT_FILES,
     assert_available,
@@ -309,6 +310,9 @@ def _check(args) -> int:
     # Data: the splits assert_available covers, then the two baked artifacts it
     # deliberately does not (a skipped bake is the failure that surfaces late).
     bake = f"python -m benchmarks.citynav.bake_osm_tiles --out {tiles_dir()}"
+    if tiles_dir().resolve() == (REPO_ROOT / "tiles" / "citynav_2m_osmv3").resolve():
+        bake = (f"python -m benchmarks.citynav.bake_osm_tiles --out {REPO_ROOT / DEFAULT_TILE_BAKE}, "
+                "then point SEARCH_CITYNAV_TILES at it")
     rasterize = "scripts/bake_data.sh (step 1, needs the rasterize env)"
     try:
         assert_available(split)

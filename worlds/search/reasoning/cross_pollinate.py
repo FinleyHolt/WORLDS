@@ -122,10 +122,7 @@ def classes_covering_objects(
     for det_fid, label in labels_by_detection.items():
         if not label:
             continue
-        try:
-            cells = cache.read_cells(det_fid)
-        except KeyError:
-            continue
+        cells = cache.read_cells(det_fid)
         flat = cells[:, 0].astype(np.int64) * cache.W + cells[:, 1]
         for idx in np.flatnonzero(cache.iou_against_cells(flat) > 0.0):
             out.setdefault(cache.fids[int(idx)], set()).add(label)

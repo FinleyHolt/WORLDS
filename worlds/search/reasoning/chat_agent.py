@@ -156,17 +156,18 @@ class ChatAgent:
                 f"(finish_reason={choice.finish_reason})"
             )
         try:
-            parsed = parse_structured_json(text)
+            parsed, held_text = parse_structured_json(text)
         except json.JSONDecodeError as e:
             raise ValueError(
                 f"{self.role} structured step produced non-JSON: {e}; text={text[:500]!r}"
             ) from e
         # Interleaved thinking: the chat template renders prior reasoning
-        # back as <think>...</think>; "" keeps the field shape stable.
+        # back as <think>...</think>; "" keeps the field shape stable. A draft
+        # leaked ahead of the grammar-held answer is not replayed.
         self.messages.append(
             {
                 "role": "assistant",
-                "content": text,
+                "content": held_text,
                 "reasoning_content": choice.message.reasoning or "",
             }
         )

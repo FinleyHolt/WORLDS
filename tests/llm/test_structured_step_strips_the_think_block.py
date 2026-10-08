@@ -34,15 +34,29 @@ _JSON = json.dumps(_OBJ)
     ids=["plain", "think", "thinking-typo", "extra-data", "think-then-extra", "leading-ws"],
 )
 def test_the_object_is_read(text: str):
-    assert parse_structured_json(text) == _OBJ
+    assert parse_structured_json(text) == (_OBJ, text)
 
 
 def test_back_to_back_objects_yield_the_last():
     """At effort none the serve leaks the model's unconstrained draft into
     the content ahead of the grammar-held answer; the answer is the last."""
-    assert parse_structured_json('{"answer": "26"}{"answer": 26}') == {"answer": 26}
-    assert parse_structured_json('{"answer": "26"}\n{"answer": 26} tail') == {"answer": 26}
-    assert parse_structured_json(_JSON + " {broken") == _OBJ
+    assert parse_structured_json('{"answer": "26"}{"answer": 26}')[0] == {"answer": 26}
+    assert parse_structured_json('{"answer": "26"}\n{"answer": 26} tail') == (
+        {"answer": 26}, '{"answer": 26} tail')
+    assert parse_structured_json(_JSON + " {broken")[0] == _OBJ
+
+
+@pytest.mark.parametrize("text", [
+    '{"answer": "26",}{"answer": 26}',
+    '{"answer": 2{"answer": 26}',
+    'draft: {x}\n{"answer": 26}',
+    '{"a": [1, 2}{"answer": 26}',
+    '{"a": {"b": 1}, cut{"answer": 26}',
+], ids=["trailing-comma", "cut-off", "prose-brace", "unclosed-array", "nested-then-cut"])
+def test_a_draft_that_does_not_decode_is_skipped(text):
+    """A leaked draft that is not valid JSON is skipped; the answer is the
+    last object after it."""
+    assert parse_structured_json(text) == ({"answer": 26}, '{"answer": 26}')
 
 
 @pytest.mark.parametrize("text", ["", "<think>\nonly thinking\n</think>\n", "no object here"])
@@ -88,6 +102,17 @@ def test_both_structured_steps_read_the_object_past_a_leaked_think_block(reply, 
     a = _agents()[agent]
     assert a.step_structured({"type": "object"}, schema_name="stage1_plan") == _OBJ
     assert a.messages[-1]["role"] == "assistant"
+
+
+@pytest.mark.parametrize("agent", ["reasoner", "examiner"])
+@pytest.mark.parametrize("draft", ['{"plan": "look"}', '{"plan": "lo', "draft: {x}\n"])
+def test_the_history_keeps_the_grammar_held_answer_only(reply, agent, draft):
+    """The draft a reply leaks ahead of its answer is not replayed to the
+    model on the next request."""
+    reply.text = draft + _JSON
+    a = _agents()[agent]
+    assert a.step_structured({"type": "object"}, schema_name="stage1_plan") == _OBJ
+    assert a.messages[-1]["content"] == _JSON
 
 
 @pytest.mark.parametrize("agent", ["reasoner", "examiner"])

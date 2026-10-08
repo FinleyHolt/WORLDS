@@ -190,8 +190,17 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
         shutil.copy(PRIOR_DIR / f"birmingham_block_13_{sidecar}.json", tiles)
     lines = data_lines()
     assert lines[0].startswith("FAIL") and "birmingham_block_13: meta/features" in lines[0]
-    assert "is the unbaked prior" in lines[0]
+    assert "carries no bake.v1_features stamp (the prior, or a bake by another tree)" in lines[0]
     assert f"python -m benchmarks.citynav.bake_osm_tiles --out {tiles}" in "\n".join(lines)
+
+    # Pointed at the prior itself, the recipe is the default bake, which
+    # the bake does not refuse as an overwrite of its own --src.
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(PRIOR_DIR))
+    lines = "\n".join(data_lines())
+    assert lines.startswith("FAIL")
+    assert f"--out {PRIOR_DIR}\n" not in lines + "\n"
+    assert (f"python -m benchmarks.citynav.bake_osm_tiles --out {paths.REPO_ROOT / paths.DEFAULT_TILE_BAKE}, "
+            "then point SEARCH_CITYNAV_TILES at it") in lines
 
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(baked))
     split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
