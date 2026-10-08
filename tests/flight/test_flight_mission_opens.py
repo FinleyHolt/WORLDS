@@ -50,6 +50,8 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
     assert said[-1].startswith("turn 0: no stops resolved") and said[-1].endswith("; no tour")
     row = h.end("abort")
     assert row["episode_id"] == "m::1#0" and h.mission is None
+    # The launch pose is the track's first point, not a step.
+    assert row["metrics"]["steps_taken"] == 0 and len(row["visited_xy"]) == 1
 
 
 def _bare_harness(tmp_path) -> FlightHarness:
@@ -119,5 +121,6 @@ def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, 
     assert not (tmp_path / "episodes.jsonl").exists()
 
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
-    assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0)).stops == []
-    h.end("abort")
+    assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
+                   target_xy=(30.0, 20.0)).stops == []
+    assert h.end("abort")["metrics"]["steps_taken"] == 0

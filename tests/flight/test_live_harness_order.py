@@ -100,6 +100,7 @@ def _harness(tmp_path, monkeypatch, decisions):
     h.out_root = tmp_path
     h.on_transcript = None
     state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=86.0, graph=graph)
+    state.record_visit()  # the launch pose, as start_engine records it
     h.mission = _Mission(
         mission_id="m::1#0", map_name="roble_block_0", instruction="go", workdir=tmp_path,
         target_xy=(31.0, 41.0), assets=SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
@@ -139,9 +140,9 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     assert d3.kind == "commit" and d3.fid == "parking_3" and d3.name == "the lot" and d3.xy == (31.0, 41.0)
     assert d3.commit_path == "judge"
     row = h.end("commit", {"x": 31, "y": 41})
-    # Three stops; the launch visit is start()'s, not built here, and the end
-    # pose is final_pos_xy and no visit (under the interleaved runner the
-    # aircraft at one mission's end is on another's leg).
+    # Three stops after the launch pose; the end pose is final_pos_xy and no
+    # visit (under the interleaved runner the aircraft at one mission's end
+    # is on another's leg).
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
     assert row["visited_xy"][-1] == [50.0, 50.0] and row["final_pos_xy"] == [31.0, 41.0]
     assert engine.calls[-1] == "judge" and len(engine.calls) == 17
