@@ -4,7 +4,8 @@ The flight harness's revised instruction (``update_compile(delta=True)``)
 continues each armed Reasoner's conversation into Ground and Ask without a
 new Interpret. The union the segmenter holds is frozen for the episode: a
 Reasoner the first turn's race culled has no conversation to continue, and
-its concepts stay in the union all the same.
+its concepts stay in the union all the same. Each continued Reasoner's
+record keeps its seed.
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ def test_a_follow_on_compile_keeps_the_concept_union(wire, monkeypatch):
     assert len(serve.bodies("interpret")) == len(EXTRA)
     # The follow-on turn re-armed only the Reasoners the race kept.
     assert len(follow_on["reasoners"]) == 3
+    # Each continued Reasoner keeps its seed, so a resume of this turn sends it.
+    seeds = {r["reasoner_id"]: r["seed"] for r in first["reasoners"]}
+    assert all(r["seed"] == seeds[r["reasoner_id"]] is not None for r in follow_on["reasoners"])
     assert follow_on["sam_concepts_union"] == union
     assert pushed == [union]
     # Ask on the follow-on turn is served the episode's union.

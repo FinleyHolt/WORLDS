@@ -625,7 +625,7 @@ class WorldsCompiler:
             plan = dict(reuse_plans.get(rid) or {})
             outputs[rid] = InterpretOutput(plan=plan, reasoner=reasoner)
             plans[rid] = plan
-            reasoners.append(_interpret_row(rid, None, plan, error=None))
+            reasoners.append(_interpret_row(rid, reasoner.seed, plan, error=None))
         log.info(
             "Follow-on turn: reusing %d persistent reasoner(s) %s (Interpret "
             "skipped)",
