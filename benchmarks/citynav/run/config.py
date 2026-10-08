@@ -110,7 +110,7 @@ def _positive(raw: str) -> float:
     return value
 
 
-def _fraction(raw: str) -> float:
+def _fraction(raw: float) -> float:
     """A number in [0, 1] (refuses NaN)."""
     value = float(raw)
     if not 0 <= value <= 1:
@@ -118,7 +118,7 @@ def _fraction(raw: str) -> float:
     return value
 
 
-def _overlap(raw: str) -> float:
+def _overlap(raw: float) -> float:
     """A number in [0, 1): at 1 the SAHI tiler steps one pixel per tile."""
     value = _fraction(raw)
     if value == 1:
