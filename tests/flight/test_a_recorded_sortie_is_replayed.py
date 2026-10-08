@@ -40,17 +40,23 @@ def _cdr(jpeg: bytes) -> bytes:
     return b"\x00\x01\x00\x00" + bytes(8) + string(b"cam") + string(b"jpeg") + len(jpeg).to_bytes(4, "little") + jpeg
 
 
-def _write_sortie(path, track: list[tuple[float, float]]) -> None:
+def _write_sortie(path, track: list[tuple[float, float]], frames: list[np.ndarray] | None = None,
+                  msl: float = GROUND_LEVEL[BLOCK] + 40.0) -> None:
     """One fix, one heading and one frame per point of ``track`` (local
-    metres), 40 m above the block's ground, a second apart, footer torn off."""
+    metres), at ``msl``, a second apart, footer torn off. The frames are
+    ``frames`` when given, else a gray one with a red square."""
     from mcap.writer import Writer
 
     to_wgs = Transformer.from_crs(f"EPSG:{EPSG}", "EPSG:4326", always_xy=True)
-    rgb = np.full((48, 64, 3), 120, np.uint8)
-    rgb[16:32, 24:40] = (220, 20, 20)
-    buf = io.BytesIO()
-    Image.fromarray(rgb).save(buf, format="JPEG")
-    msl = GROUND_LEVEL[BLOCK] + 40.0
+    if frames is None:
+        rgb = np.full((48, 64, 3), 120, np.uint8)
+        rgb[16:32, 24:40] = (220, 20, 20)
+        frames = [rgb] * len(track)
+    jpegs = []
+    for rgb in frames:
+        buf = io.BytesIO()
+        Image.fromarray(rgb).save(buf, format="JPEG", quality=95)
+        jpegs.append(buf.getvalue())
     with path.open("wb") as fh:
         w = Writer(fh)
         w.start()
@@ -59,13 +65,13 @@ def _write_sortie(path, track: list[tuple[float, float]]) -> None:
         cam = w.register_channel(topic=recording.CAMERA, message_encoding="cdr", schema_id=image)
         fix = w.register_channel(topic=recording.FIX, message_encoding="json", schema_id=js)
         att = w.register_channel(topic=recording.ATTITUDE, message_encoding="json", schema_id=js)
-        for i, (x, y) in enumerate(track):
+        for i, ((x, y), jpeg) in enumerate(zip(track, jpegs)):
             t = (1_789_000_000 + i) * 10**9
             lon, lat = to_wgs.transform(x + ORIGIN[0], y + ORIGIN[1])
             for ch, data in ((fix, {"lat": lat, "lon": lon, "altitudeMslMeters": msl}),
                              (att, {"heading_deg": 0.0, "roll_deg": 0.0, "pitch_deg": 0.0})):
                 w.add_message(channel_id=ch, log_time=t, publish_time=t, data=json.dumps(data).encode())
-            w.add_message(channel_id=cam, log_time=t + 1, publish_time=t + 1, sequence=i, data=_cdr(buf.getvalue()))
+            w.add_message(channel_id=cam, log_time=t + 1, publish_time=t + 1, sequence=i, data=_cdr(jpeg))
         w.finish()
     path.write_bytes(path.read_bytes()[:-64])
 
@@ -91,7 +97,7 @@ def _replay(tmp_path, monkeypatch, bake, track, *extra: str) -> dict:
     monkeypatch.setattr(twin, "load_env", lambda: None)
     out = tmp_path / "out"
     assert twin.main(["--set", str(missions), "--recording", str(mcap), "--boresight", str(boresight),
-                      "--out-root", str(out), *extra]) == 0
+                      "--ortho", str(bake.rgbd / f"{BLOCK}.png"), "--out-root", str(out), *extra]) == 0
     (row,) = [json.loads(line) for line in (out / "episodes.jsonl").read_text().splitlines()]
     return row | {"_attempt": out / row["workdir"]}
 
@@ -105,6 +111,8 @@ def test_the_frame_nearest_each_stop_is_served_at_its_own_pose(tmp_path, monkeyp
     assert [r["said"] for r in said if r["kind"] == "tasking"] == ["Revised: the red car is now on the north side of Timet."]
     (seen,) = [json.loads(line) for line in (row["_attempt"] / "frames.jsonl").read_text().splitlines()]
     assert seen["at"] == "stop_000" and seen["offset_m"] < 2.0 and seen["seq"] == 11
+    # The tiny bake's ortho ends short of this footprint, so the frame stands on the chain.
+    assert seen["registration"] == {"applied": False, "why": "the frame reaches off the map"}
     assert abs(seen["pose_xy"][0] - STOP[0] - BIAS[0]) < 0.01 and abs(seen["altitude_m"] - GROUND_LEVEL[BLOCK] - 40.0) < 0.01
     # The level 64 x 48 frame's footprint, 40 m up, centred on the biased camera.
     (x0, y1), (x1, _), (_, y0), _ = seen["corners_xy"]
