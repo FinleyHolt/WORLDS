@@ -226,7 +226,7 @@ class SearchLoop:
             step_idx=step_idx,
         )
         # A delta turn continues the live Reasoners' conversations with the
-        # new intel; with none armed it is a fresh compile.
+        # new intel; with none alive it is a fresh compile.
         reuse = compile_turn.delta_reuse(self.state) if delta else None
         if reuse is not None:
             reasoners_by_rid, plans_by_rid = reuse
