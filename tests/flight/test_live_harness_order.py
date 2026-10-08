@@ -51,9 +51,11 @@ class StubEngine:
     def advance_at_stop_prep(self, **kw):
         self.calls.append(f"prep:{kw['stop_id']}:frame{kw['frame_idx']}")
         self.observations.append(kw["observations"])
-        return SimpleNamespace(observations_with_verdicts=[{"record": {
-            "candidate_fid": "parking_3", "predicates_passed": ["rows"], "predicates_failed": [],
-            "predicates_unknown": [], "confidence": 0.9}}])
+        return SimpleNamespace(observations_with_verdicts=[
+            {"observation": {"target_fid": "parking_3"}, "verdict": {
+                "candidate_fid": "parking_3", "predicates_passed": ["rows"], "predicates_failed": [],
+                "predicates_unknown": [], "confidence": 0.9, "n_crops": 2}},
+            {"observation": {"target_fid": "parking_4"}, "verdict": {}}])
 
     def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record):
         self.calls.append(f"rid{rid}")
@@ -146,8 +148,10 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
     assert row["visited_xy"][-1] == [50.0, 50.0] and row["final_pos_xy"] == [31.0, 41.0]
     assert engine.calls[-1] == "judge" and len(engine.calls) == 17
-    said = [json.loads(line)["kind"] for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
-    assert said == ["stop", "stop", "judge", "stop", "commit", "ended"]
+    rows = [json.loads(line) for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
+    assert [r["kind"] for r in rows] == ["stop", "stop", "judge", "stop", "commit", "ended"]
+    # The graded observation is said; the one the Examiner skipped is not.
+    assert rows[0]["said"].splitlines()[1:] == ["examiner parking_3 (2 crops, 0.90): PASS ['rows'] FAIL [] UNKNOWN []"]
 
 
 def test_a_revision_replaces_the_tour_from_the_new_turn(tmp_path, monkeypatch):

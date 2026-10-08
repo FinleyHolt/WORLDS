@@ -553,15 +553,15 @@ class FlightHarness:
         seen = ", ".join(f"{k} x{v}" for k, v in sorted(labels.items(), key=lambda kv: -kv[1])[:8]) or "nothing"
         lines = [f"stop {fid}: segmented {seen}"]
         for o in observations:
-            # ``advance_at_stop_prep`` pairs each observation with its verdict.
-            v = o.get("verdict") if isinstance(o.get("verdict"), dict) else o
-            if not isinstance(v, dict) or "predicates_passed" not in v:
+            # ``advance_at_stop_prep`` pairs each observation with its verdict
+            # record, empty when the Examiner graded nothing there.
+            v = o["verdict"]
+            if "predicates_passed" not in v:
                 continue
             lines.append(
-                f"examiner {v.get('candidate_fid') or v.get('target_fid')} "
-                f"({int(v.get('n_crops') or 0)} crops, {float(v.get('confidence') or 0):.2f}): "
-                f"PASS {v.get('predicates_passed')} FAIL {v.get('predicates_failed')} "
-                f"UNKNOWN {v.get('predicates_unknown')}"
+                f"examiner {v['candidate_fid']} ({v['n_crops']} crops, {v['confidence']:.2f}): "
+                f"PASS {v['predicates_passed']} FAIL {v['predicates_failed']} "
+                f"UNKNOWN {v['predicates_unknown']}"
             )
         self._say("stop", "\n".join(lines))
 
