@@ -419,7 +419,8 @@ SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \
 
 Each mission's attempt directory holds `frames.jsonl` (the recording's
 sequence number, time, attitude, registration, registered pose, ground
-corners and where it looked, for each frame served), `conversation.jsonl` (the compiles, the revision, the Examiner's
+corners, and the point it looked at before registration, which picked it,
+for each frame served), `conversation.jsonl` (the compiles, the revision, the Examiner's
 verdicts, the commit) and `flight/commit_decision.json`.
 
 ## Citation
