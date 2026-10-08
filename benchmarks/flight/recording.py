@@ -16,7 +16,9 @@ the camera at the fix plus the solved GNSS bias; the frame turned north-up;
 its ground corners where the turned canvas's corner pixels meet flat ground
 at the block's floor, under the solved mount angles and the airframe's roll
 and pitch. The harness projects by those corners. The twin's ``--recording``
-serves the frame nearest each stop, registered first on the map's ortho
+serves the frame that looked nearest each stop (its image centre met the
+ground there, the station's ring rule asking where a frame looked, not
+where its camera was), registered first on the map's ortho
 (:class:`~benchmarks.flight.registration.MapOrtho`) as the station's
 corrector registered it: the shift is added to the camera's position, and
 a frame the map refuses takes the shift of the registered frame nearest it
@@ -219,6 +221,14 @@ class Recording:
                 self.frames.append((t, seq, cdr, x, y, z, heading, roll, pitch))
         if not self.frames:
             raise ValueError(f"{path}: no frame taken above {AIRBORNE_M} m")
+        b = boresight
+        #: Where each frame's image centre met the ground, through the calibrated chain.
+        self.looks = []
+        for _t, _seq, _cdr, x, y, z, heading, roll, pitch in self.frames:
+            east, north, up = camera_to_enu(b, heading_deg=heading + b.world_yaw_deg, roll_deg=roll,
+                                            pitch_deg=-pitch)[:, 2]
+            reach = (z - self.floor) / -up if up < 0.0 else math.inf
+            self.looks.append((x + b.gnss_bias_e_m + reach * east, y + b.gnss_bias_n_m + reach * north))
         log.info("recording %s: %d of %d frames taken in the air, posed from %d fixes and %d attitudes",
                  path, len(self.frames), taken, len(fixes), len(attitudes))
 
@@ -245,15 +255,15 @@ class Recording:
         return {}
 
     def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], dict]:
-        """The frame whose camera is nearest ``xy``, registered on the ortho
-        and posed by :func:`posed_frame` at the chain's pose plus the
-        registration's shift: its pixels, its pose, and the row
-        ``frames.jsonl`` records (sequence, UTC, attitude, pose, corners,
-        registration, offset). A frame the map refuses takes the shift of
-        the nearest registered frame (``source: nearest``), or none."""
+        """The frame whose image centre met the ground nearest ``xy``,
+        registered on the ortho and posed by :func:`posed_frame` at the
+        chain's pose plus the registration's shift: its pixels, its pose,
+        and the row ``frames.jsonl`` records (sequence, UTC, attitude, pose,
+        corners, registration, where it looked and how far from ``xy``). A
+        frame the map refuses takes the shift of the nearest registered
+        frame (``source: nearest``), or none."""
         b = self.boresight
-        i = min(range(len(self.frames)), key=lambda k: math.hypot(
-            self.frames[k][3] + b.gnss_bias_e_m - xy[0], self.frames[k][4] + b.gnss_bias_n_m - xy[1]))
+        i = min(range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
         t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
         rgb = _decoded(cdr)
         registration = self._registered(i, rgb)
@@ -268,7 +278,8 @@ class Recording:
         utc = dt.datetime.fromtimestamp(t / 1e9, dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         seen = {"seq": seq, "utc": utc, "pose_xy": [pose["x"], pose["y"]], "altitude_m": z, "heading_deg": heading,
                 "roll_deg": roll, "pitch_deg": pitch, "corners_xy": [list(c) for c in corners],
-                "registration": registration, "offset_m": round(math.hypot(pose["x"] - xy[0], pose["y"] - xy[1]), 2)}
+                "registration": registration, "look_xy": list(self.looks[i]),
+                "offset_m": round(math.dist(self.looks[i], xy), 2)}
         return rgb, pose, seen
 
 
