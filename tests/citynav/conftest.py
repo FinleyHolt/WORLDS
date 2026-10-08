@@ -288,7 +288,8 @@ QUESTION = "Is a red car parked beside the building?"
 
 def _world_xy(tiles: Path, fid: str) -> tuple[float, float]:
     """Where the runtime grounds ``fid``: its grid centroid's cell centre
-    (``SearchLoop._grid_centroid_to_world_xy``) over the block's bounds."""
+    (``SearchLoop._world_xy_for_node_locked``,
+    ``worlds.sws.spatial.cell_centre_xy``) over the block's bounds."""
     meta = json.loads((tiles / f"{BLOCK}_meta.json").read_text())
     features = json.loads((tiles / f"{BLOCK}_features.json").read_text())
     row, col = build_object_graph(
