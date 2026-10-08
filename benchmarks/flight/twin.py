@@ -208,12 +208,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-offset", type=float, default=MAX_OFFSET_M,
                     help="metres from a stop to where the nearest recorded frame looked, past which the stop is unimaged")
     ap.add_argument("--resume-from", default=None,
-                    help="a prior run's workdir: restore its compile instead of making one")
+                    help="a prior mission's workdir: restore its compile instead of making one (with --mission or --instruction)")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")
     ap.add_argument("--hold", type=float, default=3.0, help="settle at each stop, s")
     args = ap.parse_args(argv)
     if args.recording and not (args.boresight and args.ortho):
         ap.error("--recording needs the sortie's --boresight and the map's --ortho")
+    if args.resume_from and not (args.mission or args.instruction):
+        ap.error("--resume-from restores one mission's compile: name it with --mission or --instruction")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
     out_root = Path(args.out_root) if args.out_root else (
         REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(args.set).stem}"
