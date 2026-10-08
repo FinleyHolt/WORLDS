@@ -48,15 +48,35 @@ def test_back_to_back_objects_yield_the_last():
 
 @pytest.mark.parametrize("text", [
     '{"answer": "26",}{"answer": 26}',
-    '{"answer": 2{"answer": 26}',
     'draft: {x}\n{"answer": 26}',
     '{"a": [1, 2}{"answer": 26}',
-    '{"a": {"b": 1}, cut{"answer": 26}',
-], ids=["trailing-comma", "cut-off", "prose-brace", "unclosed-array", "nested-then-cut"])
+    '{"answer": 2,}{"answer": "26"}{"answer": 26}',
+], ids=["trailing-comma", "prose-brace", "unclosed-array", "bad-then-doubled"])
 def test_a_draft_that_does_not_decode_is_skipped(text):
     """A leaked draft that is not valid JSON is skipped; the answer is the
-    last object after it."""
+    object that closes the content right after a closed one."""
     assert parse_structured_json(text) == ({"answer": 26}, '{"answer": 26}')
+
+
+@pytest.mark.parametrize("text", [
+    '{"a": [{"b": 1}, {"c',
+    '{"plan": {"steps": [1]}, "target_noun": "ca',
+    '<think>x</think>{"verdict": {"pass": true}, "conf',
+    '{"terminal": "x", "rationale": "the "red" roof", "viewpoints_to_revisit": '
+    '[{"target_fid": "buildings_7", "rationale": "see roof"}]}',
+    '{"resolved_bindings": [{"name": "t", "candidates": ["buildings_2"]}], '
+    '"questions": [{"id": "q1", "text": "is it red',
+    '{"answer": 2,}{"answer": {"a": 1}, "b"',
+    '{"answer": 2{"answer": 26}',
+    '{"a": {"b": 1}, cut{"answer": 26}',
+    '{"answer": 2{"answer": 26} note {"x": 1}',
+], ids=["nested-cut", "plan-cut", "verdict-cut", "unescaped-quote", "ask-cut",
+        "bad-draft-then-cut", "cut-draft", "nested-then-cut", "prose-brace-after"])
+def test_a_cut_off_or_malformed_answer_raises(text):
+    """An answer that does not decode raises (into the step's repair or
+    retry) rather than yielding an object nested inside it."""
+    with pytest.raises(json.JSONDecodeError):
+        parse_structured_json(text)
 
 
 @pytest.mark.parametrize("text", ["", "<think>\nonly thinking\n</think>\n", "no object here"])
@@ -105,7 +125,7 @@ def test_both_structured_steps_read_the_object_past_a_leaked_think_block(reply, 
 
 
 @pytest.mark.parametrize("agent", ["reasoner", "examiner"])
-@pytest.mark.parametrize("draft", ['{"plan": "look"}', '{"plan": "lo', "draft: {x}\n"])
+@pytest.mark.parametrize("draft", ['{"plan": "look"}', '{"plan": "lo",}', "draft: {x}\n"])
 def test_the_history_keeps_the_grammar_held_answer_only(reply, agent, draft):
     """The draft a reply leaks ahead of its answer is not replayed to the
     model on the next request."""
