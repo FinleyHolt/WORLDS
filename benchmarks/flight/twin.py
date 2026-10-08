@@ -20,11 +20,10 @@ read them.
 instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
 frame whose image centre met the ground nearest it, posed through the
 sortie's ``--boresight`` file (the GNSS bias on the fix, the ground corners
-under the solved mount and the airframe's attitude) and
-registered on the map's ``--ortho`` (:mod:`benchmarks.flight.registration`),
-through the same
-:meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls; each
-frame served is a row of the mission's ``frames.jsonl``. A stop no frame
+under the solved mount and the airframe's attitude) and registered on the
+map's ``--ortho`` (:mod:`benchmarks.flight.registration`), through the same
+:meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls;
+each frame served is a row of the mission's ``frames.jsonl``. A stop no frame
 looked within ``--max-offset`` metres of ends the mission there
 (``ended_by: unimaged``), and the Judge answers on what the stops before it
 saw. Replaying the paper's sortie with the code in this tree::

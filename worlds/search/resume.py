@@ -1,7 +1,7 @@
 """Resuming a flight from a recorded compile, instead of paying for one.
 
-Not a step of Algorithm 1: the paper's field missions (§IV, Field case
-study) fly a tour compiled before takeoff, and the flight harness
+The paper's field missions (§IV, Field case study) fly a tour compiled
+before takeoff, and the flight harness
 (``benchmarks/flight/harness.py::FlightHarness.resume``) reaches for this
 when the field has the least time and the worst link to spend on the
 compile. Every compile turn already lands

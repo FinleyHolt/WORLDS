@@ -16,14 +16,15 @@ the camera at the fix plus the solved GNSS bias, and the frame's ground
 corners where its corner pixels meet flat ground at the block's floor,
 under the solved mount angles, the airframe's roll and pitch and the
 heading. The harness rectifies the frame north-up by the perspective those
-corners give (:func:`~worlds.perception.frame_observation.live_observation`). The twin's ``--recording``
-serves the frame that looked nearest each stop (its image centre met the
-ground there, the station's ring rule asking where a frame looked, not
-where its camera was), registered first on the map's ortho
-(:class:`~benchmarks.flight.registration.MapOrtho`) as the station's
-corrector registered it: the shift is added to the camera's position, and
-a frame the map refuses takes the shift of the registered frame nearest it
-in time.
+corners give (:func:`~worlds.perception.frame_observation.live_observation`).
+The twin's ``--recording`` serves the frame that looked nearest each stop
+(its image centre met the ground there, the station's ring rule asking
+where a frame looked, not where its camera was), registered first on the
+map's ortho (:class:`~benchmarks.flight.registration.MapOrtho`) as the
+station's corrector registered it: the shift is added to the camera's
+position, and a frame the map refuses takes the shift of the registered
+frame nearest it in time within :data:`NEAREST_S` (60 s), else is served
+unshifted.
 
 A file the recorder never closed (the aircraft powered off first) reads up
 to its last whole record. Reading needs the ``flight`` extra
@@ -259,7 +260,8 @@ class Recording:
         and the row ``frames.jsonl`` records (sequence, UTC, attitude, pose,
         corners, registration, where it looked and how far from ``xy``). A
         frame the map refuses takes the shift of the nearest registered
-        frame (``source: nearest``), or none."""
+        frame within :data:`NEAREST_S` (``source: nearest``), else is
+        served unshifted."""
         b = self.boresight
         i = min(range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
         t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
