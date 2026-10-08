@@ -16,7 +16,11 @@ the camera at the fix plus the solved GNSS bias; the frame turned north-up;
 its ground corners where the turned canvas's corner pixels meet flat ground
 at the block's floor, under the solved mount angles and the airframe's roll
 and pitch. The harness projects by those corners. The twin's ``--recording``
-serves the frame nearest each stop.
+serves the frame nearest each stop, registered first on the map's ortho
+(:class:`~benchmarks.flight.registration.MapOrtho`) as the station's
+corrector registered it: the shift is added to the camera's position, and
+a frame the map refuses takes the shift of the registered frame nearest it
+in time.
 
 A file the recorder never closed (the aircraft powered off first) reads up
 to its last whole record. Reading needs the ``flight`` extra
@@ -34,6 +38,7 @@ import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -41,11 +46,17 @@ import numpy as np
 from benchmarks.citynav.paths import tile_stem
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
+if TYPE_CHECKING:
+    from benchmarks.flight.registration import MapOrtho
+
 log = logging.getLogger(__name__)
 
 CAMERA, FIX, ATTITUDE = "/camera/image_raw/compressed", "/gnss/pvt", "/nav/attitude"
 #: A frame counts as taken in the air this far above the block's ground.
 AIRBORNE_M = 5.0
+#: A frame the map refuses takes the shift of the registered frame nearest it
+#: in time, within this many seconds: the station's pose graph's node age.
+NEAREST_S = 60.0
 
 
 def jpeg_of(cdr: bytes) -> bytes:
@@ -158,9 +169,9 @@ def _nearest(times: list[int], t: int) -> int:
 
 class Recording:
     """Every frame the sortie took above :data:`AIRBORNE_M`, posed through
-    ``boresight``."""
+    ``boresight`` and registered on ``ortho`` when served."""
 
-    def __init__(self, path: str | Path, map_name: str, boresight: Boresight) -> None:
+    def __init__(self, path: str | Path, map_name: str, boresight: Boresight, ortho: MapOrtho) -> None:
         from mcap.exceptions import McapError
         from mcap.reader import NonSeekingReader
         from pyproj import Transformer
@@ -168,7 +179,7 @@ class Recording:
         geo = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())["georef"]
         to_utm = Transformer.from_crs("EPSG:4326", f"EPSG:{int(geo['crs_utm_epsg'])}", always_xy=True)
         self.floor = float(GROUND_LEVEL.get(map_name, 0.0))
-        self.boresight = boresight
+        self.boresight, self.ortho = boresight, ortho
         fixes: list[tuple[int, float, float, float]] = []
         attitudes: list[tuple[int, float, float, float]] = []
         frames: list[tuple[int, int, bytes]] = []
@@ -211,20 +222,57 @@ class Recording:
         log.info("recording %s: %d of %d frames taken in the air, posed from %d fixes and %d attitudes",
                  path, len(self.frames), taken, len(fixes), len(attitudes))
 
-    def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], dict]:
-        """The frame whose camera is nearest ``xy``, as :func:`posed_frame`
-        serves it: its pixels, its pose, and the row ``frames.jsonl``
-        records (sequence, UTC, attitude, pose, corners, offset)."""
-        from PIL import Image
-
+    def _registered(self, i: int, rgb: np.ndarray | None = None) -> dict:
+        """Frame ``i`` registered on the ortho at its calibrated chain's pose."""
+        _t, _seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
         b = self.boresight
-        t, seq, cdr, x, y, z, heading, roll, pitch = min(self.frames, key=lambda f: math.hypot(
-            f[3] + b.gnss_bias_e_m - xy[0], f[4] + b.gnss_bias_n_m - xy[1]))
-        rgb, pose, corners = posed_frame(
-            np.asarray(Image.open(io.BytesIO(jpeg_of(cdr))).convert("RGB")), x=x, y=y, msl=z, ground_z=self.floor,
-            heading_deg=heading, roll_deg=roll, pitch_deg=pitch, boresight=b)
+        return self.ortho.register(_decoded(cdr) if rgb is None else rgb, b,
+                                   xy=(x + b.gnss_bias_e_m, y + b.gnss_bias_n_m), agl_m=z - self.floor,
+                                   heading_deg=heading + b.world_yaw_deg, roll_deg=roll, pitch_deg=-pitch)
+
+    def _nearest_registered(self, i: int) -> dict:
+        """The shift of the frame nearest frame ``i`` in time, within
+        :data:`NEAREST_S`, that registers; empty when none does."""
+        t = self.frames[i][0]
+        near = sorted((j for j, f in enumerate(self.frames) if j != i and abs(f[0] - t) <= NEAREST_S * 1e9),
+                      key=lambda j: abs(self.frames[j][0] - t))
+        for j in near:
+            got = self._registered(j)
+            if got["applied"]:
+                return {"applied": True, "source": "nearest", "shift_e_m": got["shift_e_m"],
+                        "shift_n_m": got["shift_n_m"], "nearest_seq": self.frames[j][1],
+                        "nearest_s": round(abs(self.frames[j][0] - t) / 1e9, 2)}
+        return {}
+
+    def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], dict]:
+        """The frame whose camera is nearest ``xy``, registered on the ortho
+        and posed by :func:`posed_frame` at the chain's pose plus the
+        registration's shift: its pixels, its pose, and the row
+        ``frames.jsonl`` records (sequence, UTC, attitude, pose, corners,
+        registration, offset). A frame the map refuses takes the shift of
+        the nearest registered frame (``source: nearest``), or none."""
+        b = self.boresight
+        i = min(range(len(self.frames)), key=lambda k: math.hypot(
+            self.frames[k][3] + b.gnss_bias_e_m - xy[0], self.frames[k][4] + b.gnss_bias_n_m - xy[1]))
+        t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
+        rgb = _decoded(cdr)
+        registration = self._registered(i, rgb)
+        if registration["applied"]:
+            registration["source"] = "measured"
+        else:
+            registration.update(self._nearest_registered(i))
+        if registration["applied"]:
+            x, y = x + registration["shift_e_m"], y + registration["shift_n_m"]
+        rgb, pose, corners = posed_frame(rgb, x=x, y=y, msl=z, ground_z=self.floor, heading_deg=heading,
+                                         roll_deg=roll, pitch_deg=pitch, boresight=b)
         utc = dt.datetime.fromtimestamp(t / 1e9, dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         seen = {"seq": seq, "utc": utc, "pose_xy": [pose["x"], pose["y"]], "altitude_m": z, "heading_deg": heading,
                 "roll_deg": roll, "pitch_deg": pitch, "corners_xy": [list(c) for c in corners],
-                "offset_m": round(math.hypot(pose["x"] - xy[0], pose["y"] - xy[1]), 2)}
+                "registration": registration, "offset_m": round(math.hypot(pose["x"] - xy[0], pose["y"] - xy[1]), 2)}
         return rgb, pose, seen
+
+
+def _decoded(cdr: bytes) -> np.ndarray:
+    from PIL import Image
+
+    return np.asarray(Image.open(io.BytesIO(jpeg_of(cdr))).convert("RGB"))

@@ -18,9 +18,11 @@ read them.
 
 ``--recording sensors.mcap`` observes with a recorded sortie's frames
 instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
-frame taken nearest it, posed through the sortie's ``--boresight`` file as
-the station poses a frame (north-up, the GNSS bias on the fix, the ground
-corners under the solved mount and the airframe's attitude), through the same
+frame taken nearest it, posed as the station posed a frame: through the
+sortie's ``--boresight`` file (north-up, the GNSS bias on the fix, the
+ground corners under the solved mount and the airframe's attitude) and
+registered on the map's ``--ortho`` (:mod:`benchmarks.flight.registration`),
+through the same
 :meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls; each
 frame served is a row of the mission's ``frames.jsonl``. A stop no frame was
 taken within ``--max-offset`` metres of ends the mission there
@@ -30,7 +32,7 @@ saw. Replaying the paper's sortie with the code in this tree::
     python -m benchmarks.flight.twin --set ASFLOWN/paper_flights.json \\
         --followups ASFLOWN/paper_flights.followups.json \\
         --recording ASFLOWN/recording/sensors.mcap --boresight ASFLOWN/recording/boresight.json \\
-        --out-root output/flight/asflown
+        --ortho ROBLE_ORTHO.png --out-root output/flight/asflown
 
 ``--recording`` needs the ``flight`` extra's two packages, which the lock does
 not carry: ``pip install 'mcap>=1.1' 'pyproj>=3.6'``.
@@ -50,6 +52,7 @@ from pathlib import Path
 
 from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg, unloadable_block_line
 from benchmarks.flight.recording import Boresight, Recording
+from benchmarks.flight.registration import MapOrtho
 from benchmarks.citynav.episodes import EPISODES_JSONL
 from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout
 from worlds.search.reasoning.errors import BlockAssetError
@@ -201,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="a sortie's sensors.mcap to observe with; needs the flight extra")
     ap.add_argument("--boresight", default=None,
                     help="the sortie's boresight.json (camera, mount, GNSS bias) to pose its frames through")
+    ap.add_argument("--ortho", default=None,
+                    help="the map's ortho over the bake's bounds, each served frame is registered on")
     ap.add_argument("--max-offset", type=float, default=MAX_OFFSET_M,
                     help="metres from a stop to the nearest recorded frame, past which the stop is unimaged")
     ap.add_argument("--resume-from", default=None,
@@ -208,8 +213,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")
     ap.add_argument("--hold", type=float, default=3.0, help="settle at each stop, s")
     args = ap.parse_args(argv)
-    if args.recording and not args.boresight:
-        ap.error("--recording needs the sortie's --boresight")
+    if args.recording and not (args.boresight and args.ortho):
+        ap.error("--recording needs the sortie's --boresight and the map's --ortho")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
     out_root = Path(args.out_root) if args.out_root else (
         REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(args.set).stem}"
@@ -217,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     harness = FlightHarness(args.config, out_root, split=args.set)
     followups = json.loads(Path(args.followups).read_text()) if args.followups else {}
     entries = _entries(harness, args)
-    frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight)) if args.recording else None
+    frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight),
+                       MapOrtho(args.ortho, entries[0]["map"])) if args.recording else None
     for entry in entries:
         text = followups.get(entry.get("episode_id")) or args.tasking
         try:
