@@ -403,16 +403,15 @@ python -m benchmarks.flight.twin --config configs/citynav.yaml --set test_unseen
 The paper's three missions (`benchmarks/stanford/paper_flights.json`, the
 `stanford_paper` set) fly over the Roble Field district, whose OSM prior
 (`tiles/roble`, which `scripts/bake_stanford.sh` bakes into
-`tiles/roble_v1`) and ortho are not distributed. Replaying the sortie needs that prior and ortho (a north-up
-PNG over the bake's bounds, which the frames are registered on), the
-sortie's recording (`sensors.mcap`), calibration (`boresight.json`) and
-missions file, which are not distributed either, and the `flight` extra's
-two packages, which the lock does not carry (`pip install 'mcap>=1.1'
-'pyproj>=3.6'`):
+`tiles/roble_v1`) and ortho are not distributed. Replaying the sortie over
+that set needs that prior and ortho (a north-up PNG over the bake's bounds,
+which the frames are registered on), the sortie's recording
+(`sensors.mcap`) and calibration (`boresight.json`), which are not
+distributed either, and the `flight` extra's two packages, which the lock
+does not carry (`pip install 'mcap>=1.1' 'pyproj>=3.6'`):
 
 ```bash
 SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \
-  --set SORTIE/paper_flights.json --followups SORTIE/paper_flights.followups.json \
   --recording SORTIE/recording/sensors.mcap --boresight SORTIE/recording/boresight.json \
   --ortho ROBLE_ORTHO.png --out-root output/flight/asflown
 ```
@@ -420,7 +419,7 @@ SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \
 Each mission's attempt directory holds `frames.jsonl` (the recording's
 sequence number, time, attitude, registration, registered pose, ground
 corners, and the point it looked at before registration, which picked it,
-for each frame served), `conversation.jsonl` (the compiles, the revision, the Examiner's
+for each frame served), `conversation.jsonl` (the compiles, the Examiner's
 verdicts, the commit) and `flight/commit_decision.json`.
 
 ## Citation
