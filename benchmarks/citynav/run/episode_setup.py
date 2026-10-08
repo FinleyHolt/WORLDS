@@ -168,7 +168,8 @@ def start_engine(
     Detections accumulate in ``graph`` itself, told from the prior's nodes
     by ``provenance``. Each compile pushes its concept union into the
     segmenter; a bench episode's pre-flight then freezes it, while a
-    flight's union grows with each compile (``grow_concepts``).
+    flight adds each compile's union to the segmenter's concepts
+    (``grow_concepts``).
     """
     state = EpisodeState(
         pose_xy=(float(start_xy[0]), float(start_xy[1])),
