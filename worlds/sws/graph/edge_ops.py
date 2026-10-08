@@ -1,5 +1,5 @@
-"""Edge construction: one rule table for the bake (``builder``) and the
-runtime upserts (``runtime``).
+"""Edge construction: one rule table for the prior graph's build
+(``builder``) and the runtime upserts (``runtime``).
 
 :func:`sparse_edges_for_rows` scores rows against a :class:`CellIndex`;
 :func:`emit_edge_columns` classifies overlap and dilation counts into

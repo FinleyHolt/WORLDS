@@ -119,8 +119,6 @@ def classes_covering_objects(
     own label included)."""
     cache = get_mask_cache(graph)
     out: dict[str, set[str]] = {}
-    if cache is None:
-        return out
     for det_fid, label in labels_by_detection.items():
         if not label:
             continue

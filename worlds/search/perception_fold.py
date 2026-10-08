@@ -152,8 +152,6 @@ def read_prior_percepts(
 
     nodes = graph.nodes
     cache = get_mask_cache(graph)
-    if cache is None or not nodes:
-        return
     rgb = np.asarray(frame)
     h, w = rgb.shape[:2]
     xs = [float(c[0]) for c in corners]

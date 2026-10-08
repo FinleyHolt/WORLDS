@@ -39,7 +39,7 @@ def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(b
     assert bench.main(outcome=lambda eid: "ConnectError") == 1
     out = capsys.readouterr().out
     assert "every attempt of the 3 pending landed infra (ConnectError=3)" in out
-    assert "crashed row" not in out and "tile archive" not in out
+    assert "crashed row" not in out
     assert bench.flown == bench.selected and len(bench.flown) == bench.limit
     assert _statuses(bench.out) == ["infra"] * bench.limit
     manifest = json.loads((bench.out / "run_manifest.json").read_text())

@@ -46,7 +46,7 @@ class EpisodeState:
 
     pose_xy: tuple[float, float]
     altitude_m: float
-    graph: ObjectGraph  # frozen prior graph (prebaked OSM)
+    graph: ObjectGraph  # the episode's SWS graph
     visited_xy: list[tuple[float, float]] = field(default_factory=list)
     # Degrees clockwise from north (+y): north-up (0) through the compile and
     # the sweep; the replay starts it at the episode's start heading.

@@ -267,7 +267,7 @@ _REASONING_PROBE = {
 
 
 #: Fixed whatever the arm's effort: the probe tests the serve's parser, and
-#: Inkling-Small does not think below about 0.9.
+#: Inkling-Small does not think at effort none.
 _PROBE_REASONING_EFFORT = "0.99"
 
 

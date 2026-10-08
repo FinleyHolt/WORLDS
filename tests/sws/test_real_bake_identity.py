@@ -1,7 +1,7 @@
 """The cells path must reproduce the rasterising path on real CityNav bakes.
 
-``MaskCache`` stores footprints as cell lists, and the bake and the
-runtime upsert hand it cells directly rather than a rasterised (H, W)
+``MaskCache`` stores footprints as cell lists, and the prior graph's build
+and the runtime upsert hand it cells directly rather than a rasterised (H, W)
 mask for it to scan back. That is what keeps a cumulative ingest linear
 in mapped area instead of quadratic, and it is only safe if the two
 routes agree exactly. SR is a function of the graph, and the graph is a
@@ -147,5 +147,5 @@ def test_built_cache_matches_the_rasterising_build(baked):
     assert got.fids == want.fids
     np.testing.assert_array_equal(got.centroids, want.centroids)
     np.testing.assert_array_equal(got.cell_counts, want.cell_counts)
-    for i in range(len(got)):
+    for i in range(len(got.fids)):
         np.testing.assert_array_equal(got.cells_flat(i), want.cells_flat(i))

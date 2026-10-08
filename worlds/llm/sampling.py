@@ -27,7 +27,7 @@ def thinking_sampling_kwargs(
     ``reasoning_effort``; a shell setting wins). Unset raises rather than
     ride the serve's default of 0.9. The value stays a string: SGLang
     0.5.18 parses it (``"0.99"`` to 0.99, ``"none"`` to 0.0, range
-    [0, 0.99]) and refuses a JSON float. Discovery sends the arm's rung once
+    [0, 0.99]; ``"1.0"`` is answered 400). Discovery sends the arm's rung once
     and refuses a serve that answers it 4xx (``endpoint_spec.probe_reasoning``).
     """
     kwargs: dict[str, Any] = {

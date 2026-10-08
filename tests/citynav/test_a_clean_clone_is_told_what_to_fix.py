@@ -163,7 +163,7 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
     import json
     import shutil
 
-    from tests.conftest import write_sha256sums
+    from tests.conftest import PRIOR_DIR, write_sha256sums
 
     monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
     monkeypatch.setattr(cli, "discover_and_install", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
@@ -186,10 +186,8 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
     tiles = tmp_path / "tiles"
     shutil.copytree(baked, tiles)
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
-    meta_path = tiles / "birmingham_block_13_meta.json"
-    meta = json.loads(meta_path.read_text())
-    del meta["bake"]
-    meta_path.write_text(json.dumps(meta))
+    for sidecar in ("meta", "features"):
+        shutil.copy(PRIOR_DIR / f"birmingham_block_13_{sidecar}.json", tiles)
     lines = data_lines()
     assert lines[0].startswith("FAIL") and "birmingham_block_13: meta/features" in lines[0]
     assert "is the unbaked prior" in lines[0]

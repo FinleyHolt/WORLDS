@@ -1,6 +1,6 @@
 """Provenance classification over the one enriched world-state graph.
 
-The runtime graph starts as the baked prior and accumulates SAM-detected
+The runtime graph starts as the prior graph built at episode load and accumulates SAM-detected
 nodes in flight (never serialized). A detection is never folded into a prior
 node; runtime detections dedup among themselves (``runtime_match``). A
 node's state is derived at read time:

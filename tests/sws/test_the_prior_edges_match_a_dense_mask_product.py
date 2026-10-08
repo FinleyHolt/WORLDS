@@ -60,7 +60,7 @@ def _dense_columns(graph, features, H, W, cell_size_m):
 
 
 @pytest.mark.parametrize("block", ["birmingham_block_13", "birmingham_block_11", "cambridge_block_33"])
-def test_the_bake_edges_match_a_dense_mask_product(block):
+def test_the_prior_edges_match_a_dense_mask_product(block):
     meta = json.loads((TILES / f"{block}_meta.json").read_text())
     H, W = (int(v) for v in meta["grid_shape"])
     cell = float(meta["cell_size_m"])

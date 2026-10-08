@@ -24,6 +24,7 @@ from benchmarks.citynav.run import episode as rc
 from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.dispatch import tool_answer
 from worlds.search.protocol import RobotPose
+from worlds.sws.graph.mask_cache import cells_from_source, get_mask_cache
 from worlds.sws.graph.model import MapObject, SpatialEdge
 
 #: Per block, the objects the anchored and related calls name.
@@ -35,16 +36,17 @@ _PICKS = {
 _PINNED = {
     "birmingham_block_11/find_unanchored": "99c943cbef6378bd72d2a47356d2592fb1513f8920290fdad8948b44e0220dc5",
     "birmingham_block_11/find_anchored": "13b6ebc8beadbbb0fad03abe73b3268e8a79b7f2ee301e409f80ff9b95d4254c",
-    "birmingham_block_11/inspect": "a89db2d8e97b7aaef04a4383897c4036fde2de24974c234e98d3aa06444834b4",
+    "birmingham_block_11/inspect": "f6e2622faf6348d64c5c08129a2c10dea557ddc0a17e903827345c939ffd8421",
     "birmingham_block_13/find_unanchored": "58e0daf64ef9e1f23040675d0f1219b314db5b3c518432db4b95047dc1c85651",
     "birmingham_block_13/find_anchored": "e6fadebfdf9f85236fbf0acc4996f5a6da2d02965d1eab80d3cac7d9ff62c5c0",
-    "birmingham_block_13/inspect": "329b4020aa34725d9b42fbebbb961a12814fcf734098e6b325fc42b4e2ddf012",
+    "birmingham_block_13/inspect": "2f2ab546604747e7546e722cd48489fe1f56eadb221ca4d5d8a0e4a9562106a3",
 }
 
 
 def _ctx(block: str, pose: RobotPose | None) -> ToolContext:
     """The block's context with two cars and a named kiosk segmented beside
-    the first pick, one car touching it, and the second pick looked at."""
+    the first pick (each footprint its bbox in the mask cache), one car
+    touching it, and the second pick looked at."""
     assets, graph = rc.load_block_graph(block)
     first, second, _ = _PICKS[block]
     r, c = graph.nodes[first].centroid
@@ -60,6 +62,9 @@ def _ctx(block: str, pose: RobotPose | None) -> ToolContext:
             provenance="detected", observation_count=k + 1, confidence=0.5 + 0.1 * k,
             semantic_attributes={"color": {colour: 2}, "color_conf": {"0.7": 2}},
         )
+        node = graph.nodes[fid]
+        get_mask_cache(graph).add(fid, cells_from_source(None, node.bbox, assets.grid_shape),
+                                  centroid=node.centroid, cell_count=node.cell_count)
     graph.edges.setdefault("detected_0", []).append(
         SpatialEdge(target_id=first, relation="adjacent", centroid_direction="south",
                     centroid_distance_m=4.0))

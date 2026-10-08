@@ -8,7 +8,7 @@ groups the rows by tag family into the nine category lists
 and writes, into a sibling tile dir, what the runner reads per block:
 
   ``<block>_features.json``   the same rows, grouped by category
-  ``<block>_meta.json``       the source meta plus the ``bake.v1_graph`` stamp
+  ``<block>_meta.json``       the source meta plus the ``bake.v1_features`` stamp
 
 The runner builds the SWS graph and its mask cache from these at episode
 load. Node ids are ``<category>_<i>`` (the row's index within its category
@@ -85,7 +85,7 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> None:
         "n_rows": len(rows),
         "categories": {cat: len(v) for cat, v in features.items()},
     }
-    meta.setdefault("bake", {})["v1_graph"] = stamp
+    meta.setdefault("bake", {})["v1_features"] = stamp
     (out / f"{block}_meta.json").write_text(json.dumps(meta, indent=1))
     log.info(
         "  %s: %d rows (%s)",
@@ -108,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
 
     src = Path(args.src)
     out = Path(args.out)
+    if out.resolve() == src.resolve():
+        log.error("--out is --src (%s): the bake would overwrite the prior", src)
+        return 1
     blocks = sorted(p.name[: -len("_features.json")] for p in src.glob("*_features.json"))
     if not blocks:
         log.error("no *_features.json under --src %s: no prior to bake", src)

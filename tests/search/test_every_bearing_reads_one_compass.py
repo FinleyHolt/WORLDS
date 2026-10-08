@@ -4,7 +4,7 @@ Every bake's rows grow with northing (``row = (y - y_min) / cell``, as
 ``worlds/perception/geolocate.py`` places a mask and every reader places a
 centroid in the world), and the frames the models read are north-up. So the
 compass has one convention: a larger row is further north, a larger column
-further east. Here a real graph is built by the bake's own builder from a
+further east. Here a real graph is built by ``build_object_graph`` from a
 tiny prior: building B sits due north of building A (five rows larger),
 touching it; building S sits due south, apart; a road runs north-east. Every
 path that turns a row/column offset or a world offset into a direction names

@@ -70,12 +70,9 @@ class MaskRegion:
         """A region over the same box carrying a different selection."""
         return MaskRegion(crop, self.bbox, self.frame_shape)
 
-    def tightened(self) -> "MaskRegion | None":
-        """The same pixels, re-boxed to their own extent."""
-        extent = mask_extent(self.crop)
-        if extent is None:
-            return None
-        dr0, dc0, dr1, dc1 = extent
+    def tightened(self) -> "MaskRegion":
+        """The same pixels of a non-empty region, re-boxed to their own extent."""
+        dr0, dc0, dr1, dc1 = mask_extent(self.crop)
         r0, c0, _r1, _c1 = self.bbox
         return MaskRegion(
             self.crop[dr0 : dr1 + 1, dc0 : dc1 + 1],

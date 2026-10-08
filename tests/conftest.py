@@ -138,6 +138,7 @@ def stub_block(monkeypatch):
     from benchmarks.citynav.run import episode_setup, perceive
     from benchmarks.citynav.run.block import BlockAssets, WorldBounds
     from worlds.perception.concepts import ReasonerUnionConceptProvider
+    from worlds.sws.graph import attach_mask_cache
     from worlds.sws.graph.model import ObjectGraph
 
     def install(*, nodes=(), perception=None, crop: bool = True, **perception_attrs):
@@ -148,8 +149,12 @@ def stub_block(monkeypatch):
         )
         graph_nodes = {n.id: n for n in nodes}
         monkeypatch.setattr(episode_setup, "load_block_assets", lambda map_name: assets)
-        monkeypatch.setattr(episode_setup, "build_object_graph", lambda *a, **k: ObjectGraph(
-            nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
+        def build(*_a, **_k):
+            graph = ObjectGraph(nodes=dict(graph_nodes), edges={}, cell_size_m=2.0)
+            attach_mask_cache(graph, assets.grid_shape)
+            return graph
+
+        monkeypatch.setattr(episode_setup, "build_object_graph", build)
         if crop:
             monkeypatch.setattr(perceive, "crop_observation", blank_observation)
         if perception is None:
@@ -327,7 +332,7 @@ def chat_serve(served_spec, monkeypatch):
 def engine(tmp_path, chat_serve):
     """``engine(nodes, reasoners=[...], instruction=..., cfg=..., features=...)``:
     a started ``SearchLoop`` over a block whose graph holds ``nodes`` (or is
-    baked from ``features`` by the bake's own builder, written and read back
+    built from ``features`` by ``build_object_graph``, written and read back
     as a run loads it), with a mask cache as
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)

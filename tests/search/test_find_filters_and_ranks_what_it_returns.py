@@ -13,8 +13,8 @@ wherever the index holds it; a query no row carries every word of is tried
 fuzzily, under the same open-vocab category, and one nothing carries says
 which words matched nothing.
 
-The block is baked from features by the bake's own builder, so the relations
-are the bake's edges.
+The block's graph is built from features by ``build_object_graph``, so the
+relations are the prior graph's edges.
 """
 
 from __future__ import annotations
