@@ -858,10 +858,7 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
         # Every landed episode crashed: a summary of scored zeros would read
         # as a finished run.
         print(f"\nERROR: all {total} episode(s) failed; none flew to a scored end.\n"
-              "       Check the traceback above (a crashed row carries its own).\n"
-              "       If it names a missing key in a\n"
-              "       tile archive, the tiles under SEARCH_CITYNAV_TILES were not\n"
-              "       baked by this repo's scripts/bake_data.sh.")
+              "       Check the traceback above (a crashed row carries its own).")
         return 1
     return 0
 

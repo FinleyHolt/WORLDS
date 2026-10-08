@@ -10,7 +10,6 @@ the episode (:mod:`benchmarks.citynav.run.episode_setup`).
 from __future__ import annotations
 
 import json
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,9 +106,9 @@ def load_block_assets(map_name: str) -> BlockAssets:
     )
 
 
-#: What a corrupt or missing block file raises as it loads: a file that is
-#: not there or not readable, an archive cut short, a JSON sidecar cut short.
-BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeError)
+#: What a corrupt or missing block file raises as it loads: a file not there
+#: or not readable, a JSON sidecar or raster cut short.
+BLOCK_ASSET_FAULTS = (OSError, json.JSONDecodeError)
 
 
 def block_asset_problems(map_name: str) -> list[str]:
