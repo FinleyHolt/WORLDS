@@ -222,8 +222,12 @@ def main(argv: list[str] | None = None) -> int:
     harness = FlightHarness(args.config, out_root, split=args.set)
     followups = json.loads(Path(args.followups).read_text()) if args.followups else {}
     entries = _entries(harness, args)
-    frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight),
-                       MapOrtho(args.ortho, entries[0]["map"])) if args.recording else None
+    try:
+        frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight),
+                           MapOrtho(args.ortho, entries[0]["map"])) if args.recording else None
+    except BlockAssetError as exc:
+        print(unloadable_block_line(exc), file=sys.stderr)
+        return 1
     for entry in entries:
         text = followups.get(entry.get("episode_id")) or args.tasking
         try:

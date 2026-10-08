@@ -47,6 +47,7 @@ import numpy as np
 
 from benchmarks.citynav.paths import tile_stem
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
+from worlds.search.reasoning.errors import BlockAssetError
 
 if TYPE_CHECKING:
     from benchmarks.flight.registration import MapOrtho
@@ -59,6 +60,15 @@ AIRBORNE_M = 5.0
 #: A frame the map refuses takes the shift of the registered frame nearest it
 #: in time, within this many seconds: the station's pose graph's node age.
 NEAREST_S = 60.0
+
+
+def block_meta(map_name: str) -> dict:
+    """The block's bake meta (its georef and bounds); a meta that is missing
+    or unreadable raises ``BlockAssetError``."""
+    try:
+        return json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise BlockAssetError(f"{map_name}: {exc}") from exc
 
 
 def jpeg_of(cdr: bytes) -> bytes:
@@ -166,7 +176,7 @@ class Recording:
         from mcap.reader import NonSeekingReader
         from pyproj import Transformer
 
-        geo = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())["georef"]
+        geo = block_meta(map_name)["georef"]
         to_utm = Transformer.from_crs("EPSG:4326", f"EPSG:{int(geo['crs_utm_epsg'])}", always_xy=True)
         self.floor = float(GROUND_LEVEL.get(map_name, 0.0))
         self.boresight, self.ortho = boresight, ortho

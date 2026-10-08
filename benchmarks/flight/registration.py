@@ -17,7 +17,6 @@ their north edge. The ground is flat at the block's floor.
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
@@ -25,8 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from benchmarks.citynav.paths import tile_stem
-from benchmarks.flight.recording import Boresight, camera_to_enu, ground_corners
+from benchmarks.flight.recording import Boresight, block_meta, camera_to_enu, ground_corners
 
 #: A correlation peak under this is refused: the frame met structure the map does not hold.
 RESPONSE_MIN = 0.4
@@ -40,7 +38,7 @@ class MapOrtho:
     """The map's imagery over ``map_name``'s bake bounds."""
 
     def __init__(self, path: str | Path, map_name: str) -> None:
-        b = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())["bounds"]
+        b = block_meta(map_name)["bounds"]
         self.x0, self.y0, self.x1, self.y1 = (float(b[k]) for k in ("x_min", "y_min", "x_max", "y_max"))
         Image.MAX_IMAGE_PIXELS = None
         self.rgb = np.asarray(Image.open(path).convert("RGB"))
