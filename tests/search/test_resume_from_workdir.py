@@ -43,6 +43,7 @@ def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str 
     out = CompileWorkdir(workdir, turn)
     for rid, plan in plans.items():
         rec = _finalize_reasoner(rid, plan, seed=7 + rid)
+        rec["interpret_plan"] = dict(plan)
         rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
         rec["questions"] = [{"id": f"r{rid}::q1", "kind": "leaf", "referent_fid": "parking_0"}]
         out.write_one_finalized(rec)
