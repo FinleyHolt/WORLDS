@@ -534,7 +534,7 @@ class WorldsCompiler:
         faults: dict[int, BaseException] = {}
         if reuse_reasoners:
             outputs, reasoners, plans = self._reuse_reasoners(
-                turn, reuse_reasoners=reuse_reasoners, reuse_plans=reuse_plans
+                reuse_reasoners=reuse_reasoners, reuse_plans=reuse_plans
             )
         else:
             tile_summary = build_tile_summary(
@@ -611,10 +611,9 @@ class WorldsCompiler:
 
     def _reuse_reasoners(
         self,
-        turn: _Turn,
         *,
         reuse_reasoners: dict[int, Any],
-        reuse_plans: dict[int, dict] | None,
+        reuse_plans: dict[int, dict],
     ) -> tuple[dict[int, InterpretOutput], list[dict], dict[int, dict]]:
         """Wrap the live Reasoners as ``InterpretOutput`` with their prior
         Interpret plans, so Ground and Ask continue the same conversations
@@ -623,7 +622,7 @@ class WorldsCompiler:
         outputs: dict[int, InterpretOutput] = {}
         plans: dict[int, dict] = {}
         for rid, reasoner in reuse_reasoners.items():
-            plan = dict((reuse_plans or {}).get(rid) or {})
+            plan = dict(reuse_plans.get(rid) or {})
             outputs[rid] = InterpretOutput(plan=plan, reasoner=reasoner)
             plans[rid] = plan
             reasoners.append(_interpret_row(rid, None, plan, error=None))
