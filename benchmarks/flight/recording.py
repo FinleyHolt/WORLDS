@@ -1,14 +1,22 @@
-"""A recorded sortie's camera frames, each posed where the aircraft was.
+"""A recorded sortie's camera frames, each posed as the station posed it.
 
 The aircraft's recorder writes one ``sensors.mcap`` per sortie: the camera's
 JPEGs (``/camera/image_raw/compressed``, ROS 2 ``CompressedImage``), the
 receiver's fixes (``/gnss/pvt``, JSON with ``lat``, ``lon`` and
 ``altitudeMslMeters``) and the attitude (``/nav/attitude``, JSON with
-``heading_deg``), all on the receiver's UTC clock. :class:`Recording` reads
-the frames taken in the air and poses each one by the fix and the heading
-nearest it in time, in the bake's local frame (``x, y`` through the bake's
-georef; ``z`` the fix's MSL height, which is the Roble bake's datum). The
-twin's ``--recording`` serves the frame nearest each stop.
+``heading_deg``, ``roll_deg`` and ``pitch_deg``), all on the receiver's UTC
+clock. :class:`Recording` reads the frames taken in the air and poses each one
+by the fix and the attitude nearest it in time, in the bake's local frame
+(``x, y`` through the bake's georef; ``z`` the fix's MSL height, which is the
+Roble bake's datum).
+
+:func:`posed_frame` is the station's chain for one frame, through the
+sortie's calibration (:class:`Boresight`, the solve's ``boresight.json``):
+the camera at the fix plus the solved GNSS bias; the frame turned north-up;
+its ground corners where the turned canvas's corner pixels meet flat ground
+at the block's floor, under the solved mount angles and the airframe's roll
+and pitch. The harness projects by those corners. The twin's ``--recording``
+serves the frame nearest each stop.
 
 A file the recorder never closed (the aircraft powered off first) reads up
 to its last whole record. Reading needs the ``flight`` extra
@@ -24,8 +32,10 @@ import json
 import logging
 import math
 import struct
+from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from benchmarks.citynav.paths import tile_stem
@@ -50,24 +60,110 @@ def jpeg_of(cdr: bytes) -> bytes:
     return bytes(cdr[o + 4:o + 4 + n])
 
 
+@dataclass(frozen=True)
+class Boresight:
+    """A sortie's calibration, as ``boresight.json`` carries it: the
+    rectified camera's fields of view, its mount (``mount_pitch_deg``
+    positive down, 90 is nadir; ``mount_roll_deg`` positive right side
+    down), ``world_yaw_deg`` added to every heading, and the solve's GNSS
+    bias and timing offset."""
+
+    hfov_deg: float
+    vfov_deg: float
+    mount_pitch_deg: float = 90.0
+    mount_roll_deg: float = 0.0
+    world_yaw_deg: float = 0.0
+    gnss_bias_e_m: float = 0.0
+    gnss_bias_n_m: float = 0.0
+    time_offset_s: float = 0.0
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Boresight":
+        doc = json.loads(Path(path).read_text())
+        sensor, chain = doc["sensor"], doc["nav_chain"]
+        return cls(
+            hfov_deg=float(sensor["hfov_deg"]), vfov_deg=float(sensor["vfov_deg"]),
+            **{k: float(sensor[k]) for k in ("mount_pitch_deg", "mount_roll_deg", "world_yaw_deg") if k in sensor},
+            **{k: float(chain[k]) for k in ("gnss_bias_e_m", "gnss_bias_n_m", "time_offset_s") if k in chain},
+        )
+
+
+def _ground_corners(w: int, h: int, fx: float, fy: float, b: Boresight, *, xy: tuple[float, float],
+                    agl_m: float, heading_deg: float, roll_deg: float, pitch_deg: float) -> list[tuple[float, float]]:
+    """Where a pinhole frame's corner pixel centres ``[TL, TR, BR, BL]`` meet
+    flat ground ``agl_m`` below the camera. Camera +x right, +y down, +z out;
+    body +x forward, +y left, +z up; the airframe's tilt (``pitch_deg``
+    positive nose down) left of the mount; heading clockwise from north."""
+    pr, mr = math.radians(b.mount_pitch_deg), math.radians(b.mount_roll_deg)
+    cp, sp = math.cos(pr), math.sin(pr)
+    mount = np.array([[1.0, 0.0, 0.0], [0.0, math.cos(mr), -math.sin(mr)], [0.0, math.sin(mr), math.cos(mr)]]) @ \
+        np.array([[0.0, -sp, cp], [-1.0, 0.0, 0.0], [0.0, -cp, -sp]])
+    r, p = math.radians(roll_deg), math.radians(pitch_deg)
+    tilt = np.array([[1.0, 0.0, 0.0], [0.0, math.cos(r), -math.sin(r)], [0.0, math.sin(r), math.cos(r)]]) @ \
+        np.array([[math.cos(p), 0.0, math.sin(p)], [0.0, 1.0, 0.0], [-math.sin(p), 0.0, math.cos(p)]])
+    yaw = math.radians(heading_deg)
+    out = []
+    for u, v in ((0.5, 0.5), (w - 0.5, 0.5), (w - 0.5, h - 0.5), (0.5, h - 0.5)):
+        fwd, left, up = tilt @ mount @ np.array([(u - w / 2) / fx, (v - h / 2) / fy, 1.0])
+        if up >= 0.0:
+            raise ValueError("a frame corner looks at or above the horizon; no ground under it")
+        t = agl_m / -up
+        east, north = math.sin(yaw) * fwd - math.cos(yaw) * left, math.cos(yaw) * fwd + math.sin(yaw) * left
+        out.append((xy[0] + t * east, xy[1] + t * north))
+    return out
+
+
+def posed_frame(rgb: np.ndarray, *, x: float, y: float, msl: float, ground_z: float, heading_deg: float,
+                roll_deg: float, pitch_deg: float, boresight: Boresight,
+                ) -> tuple[np.ndarray, dict[str, float], list[tuple[float, float]]]:
+    """One frame as the station hands it to the harness: the pixels turned
+    north-up (clockwise by the camera's bearing, on a canvas grown to hold
+    them), the camera's pose (the fix plus the GNSS bias, at heading 0),
+    and the turned canvas's ground corners. ``roll_deg`` and ``pitch_deg``
+    are the receiver's (right wing down and nose up positive)."""
+    b = boresight
+    xy = (x + b.gnss_bias_e_m, y + b.gnss_bias_n_m)
+    h, w = rgb.shape[:2]
+    fx = w / (2.0 * math.tan(math.radians(b.hfov_deg) / 2.0))
+    fy = h / (2.0 * math.tan(math.radians(b.vfov_deg) / 2.0))
+    roll, pitch, bearing = float(roll_deg), -float(pitch_deg), float(heading_deg) + b.world_yaw_deg
+    if abs(float(heading_deg)) % 360.0 > 1e-9:
+        m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), -bearing, 1.0)
+        turned = (m[:, :2] @ np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float64).T).T + m[:, 2]
+        w2 = int(math.ceil(turned[:, 0].max() - turned[:, 0].min()))
+        h2 = int(math.ceil(turned[:, 1].max() - turned[:, 1].min()))
+        m[0, 2] += w2 / 2.0 - w / 2.0
+        m[1, 2] += h2 / 2.0 - h / 2.0
+        rgb = cv2.warpAffine(rgb, m, (w2, h2), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                             borderValue=(0, 0, 0))
+        th = math.radians(bearing)
+        roll, pitch = math.cos(th) * roll + math.sin(th) * pitch, -math.sin(th) * roll + math.cos(th) * pitch
+        bearing, (h, w) = 0.0, (h2, w2)
+    corners = _ground_corners(w, h, fx, fy, b, xy=xy, agl_m=float(msl) - float(ground_z),
+                              heading_deg=bearing, roll_deg=roll, pitch_deg=pitch)
+    return np.ascontiguousarray(rgb), {"x": xy[0], "y": xy[1], "z": float(msl), "heading_deg": 0.0}, corners
+
+
 def _nearest(times: list[int], t: int) -> int:
     i = bisect.bisect_left(times, t)
     return min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t))
 
 
 class Recording:
-    """Every frame the sortie took above :data:`AIRBORNE_M`, posed."""
+    """Every frame the sortie took above :data:`AIRBORNE_M`, posed through
+    ``boresight``."""
 
-    def __init__(self, path: str | Path, map_name: str) -> None:
+    def __init__(self, path: str | Path, map_name: str, boresight: Boresight) -> None:
         from mcap.exceptions import McapError
         from mcap.reader import NonSeekingReader
         from pyproj import Transformer
 
         geo = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())["georef"]
         to_utm = Transformer.from_crs("EPSG:4326", f"EPSG:{int(geo['crs_utm_epsg'])}", always_xy=True)
-        floor = float(GROUND_LEVEL.get(map_name, 0.0))
+        self.floor = float(GROUND_LEVEL.get(map_name, 0.0))
+        self.boresight = boresight
         fixes: list[tuple[int, float, float, float]] = []
-        headings: list[tuple[int, float]] = []
+        attitudes: list[tuple[int, float, float, float]] = []
         frames: list[tuple[int, int, bytes]] = []
         taken = 0
         with Path(path).open("rb") as fh:
@@ -81,37 +177,47 @@ class Recording:
                             fixes.append((msg.log_time, e - float(geo["origin_e"]), n - float(geo["origin_n"]),
                                           float(d["altitudeMslMeters"])))
                     elif channel.topic == ATTITUDE:
-                        headings.append((msg.log_time, float(json.loads(msg.data)["heading_deg"])))
+                        d = json.loads(msg.data)
+                        attitudes.append((msg.log_time, float(d["heading_deg"]), float(d["roll_deg"]),
+                                          float(d["pitch_deg"])))
                     else:
                         taken += 1
-                        if fixes and fixes[-1][3] > floor + AIRBORNE_M:
+                        if fixes and fixes[-1][3] > self.floor + AIRBORNE_M:
                             # Kept only while the latest fix is in the air; posed below.
                             frames.append((msg.log_time, msg.sequence, bytes(msg.data)))
             except (McapError, struct.error):  # a torn file ends at its last whole record
                 pass
-        if not fixes or not headings:
+        if not fixes or not attitudes:
             raise ValueError(f"{path}: no fix or no attitude to pose a frame by")
         fixes.sort()
-        headings.sort()
-        fix_t, head_t = [f[0] for f in fixes], [h[0] for h in headings]
+        attitudes.sort()
+        fix_t, att_t = [f[0] for f in fixes], [a[0] for a in attitudes]
+        offset_ns = round(boresight.time_offset_s * 1e9)
         self.frames = []
         for t, seq, cdr in frames:
-            _t, x, y, z = fixes[_nearest(fix_t, t)]
-            if z > floor + AIRBORNE_M:
-                self.frames.append((t, seq, cdr, x, y, z, headings[_nearest(head_t, t)][1]))
+            _t, x, y, z = fixes[_nearest(fix_t, t + offset_ns)]
+            if z > self.floor + AIRBORNE_M:
+                _t, heading, roll, pitch = attitudes[_nearest(att_t, t + offset_ns)]
+                self.frames.append((t, seq, cdr, x, y, z, heading, roll, pitch))
         if not self.frames:
             raise ValueError(f"{path}: no frame taken above {AIRBORNE_M} m")
-        log.info("recording %s: %d of %d frames taken in the air, posed from %d fixes and %d headings",
-                 path, len(self.frames), taken, len(fixes), len(headings))
+        log.info("recording %s: %d of %d frames taken in the air, posed from %d fixes and %d attitudes",
+                 path, len(self.frames), taken, len(fixes), len(attitudes))
 
     def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], dict]:
-        """The frame whose pose is nearest ``xy``: its pixels, its pose, and
-        the row ``frames.jsonl`` records (sequence, UTC, pose, offset)."""
+        """The frame whose camera is nearest ``xy``, as :func:`posed_frame`
+        serves it: its pixels, its pose, and the row ``frames.jsonl``
+        records (sequence, UTC, attitude, pose, corners, offset)."""
         from PIL import Image
 
-        t, seq, cdr, x, y, z, heading = min(self.frames, key=lambda f: math.hypot(f[3] - xy[0], f[4] - xy[1]))
-        rgb = np.asarray(Image.open(io.BytesIO(jpeg_of(cdr))).convert("RGB"))
+        b = self.boresight
+        t, seq, cdr, x, y, z, heading, roll, pitch = min(self.frames, key=lambda f: math.hypot(
+            f[3] + b.gnss_bias_e_m - xy[0], f[4] + b.gnss_bias_n_m - xy[1]))
+        rgb, pose, corners = posed_frame(
+            np.asarray(Image.open(io.BytesIO(jpeg_of(cdr))).convert("RGB")), x=x, y=y, msl=z, ground_z=self.floor,
+            heading_deg=heading, roll_deg=roll, pitch_deg=pitch, boresight=b)
         utc = dt.datetime.fromtimestamp(t / 1e9, dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        seen = {"seq": seq, "utc": utc, "pose_xy": [x, y], "altitude_m": z, "heading_deg": heading,
-                "offset_m": round(math.hypot(x - xy[0], y - xy[1]), 2)}
-        return rgb, {"x": x, "y": y, "z": z, "heading_deg": heading}, seen
+        seen = {"seq": seq, "utc": utc, "pose_xy": [pose["x"], pose["y"]], "altitude_m": z, "heading_deg": heading,
+                "roll_deg": roll, "pitch_deg": pitch, "corners_xy": [list(c) for c in corners],
+                "offset_m": round(math.hypot(pose["x"] - xy[0], pose["y"] - xy[1]), 2)}
+        return rgb, pose, seen

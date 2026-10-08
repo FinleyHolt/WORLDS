@@ -379,7 +379,7 @@ sees.
 | Tasking | an operator's revision mid-mission recompiles from the vehicle's pose over the same world state (a delta compile), and the new tour replaces the old | `FlightHarness.tasking` |
 | Resume | a mission restores a recorded compile's Reasoners and concept union instead of compiling again | `FlightHarness.resume`, `worlds/search/resume.py` |
 | Twin | a kinematic vehicle flies each leg at cruise on a simulated clock and observes the ortho where it arrives; a revision can land mid-leg | `twin.py` |
-| As-flown replay | the twin over a sortie's recording: each mission compiled by this tree's code, and at each stop it plans, the frame the aircraft took nearest that stop, at its recorded pose, through the same `at_stop` the station calls; a stop no frame lies within `--max-offset` (20 m) of ends the mission (`ended_by: unimaged`) | `twin.py --recording`, `recording.py` |
+| As-flown replay | the twin over a sortie's recording: each mission compiled by this tree's code, and at each stop it plans, the frame the aircraft took nearest that stop, posed through the sortie's calibration (`boresight.json`: the GNSS bias, the camera's mount and field of view) with the airframe's attitude and turned north-up, as the station poses a frame, through the same `at_stop` the station calls; a stop no frame lies within `--max-offset` (20 m) of ends the mission (`ended_by: unimaged`) | `twin.py --recording`, `recording.py` |
 
 The flight is the CityNav harness's engine driven one stop at a time: the
 same config loader, block graph, segmenter client, compiler, Examiner,
@@ -403,20 +403,21 @@ The paper's three missions (`benchmarks/stanford/paper_flights.json`, the
 `stanford_paper` set) fly over the Roble Field district, whose OSM prior
 (`tiles/roble`, baked by `scripts/bake_stanford.sh`) and ortho are not
 distributed. Replaying the sortie needs that prior, the sortie's recording
-(`sensors.mcap`) and missions file, which are not distributed either, and the
-`flight` extra's two packages, which the lock does not carry
-(`pip install 'mcap>=1.1' 'pyproj>=3.6'`):
+(`sensors.mcap`), calibration (`boresight.json`) and missions file, which are
+not distributed either, and the `flight` extra's two packages, which the lock
+does not carry (`pip install 'mcap>=1.1' 'pyproj>=3.6'`):
 
 ```bash
 SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \
   --set SORTIE/paper_flights.json --followups SORTIE/paper_flights.followups.json \
-  --recording SORTIE/recording/sensors.mcap --out-root output/flight/asflown
+  --recording SORTIE/recording/sensors.mcap --boresight SORTIE/recording/boresight.json \
+  --out-root output/flight/asflown
 ```
 
 Each mission's attempt directory holds `frames.jsonl` (the recording's
-sequence number, time and pose of each frame served), `conversation.jsonl`
-(the compiles, the revision, the Examiner's verdicts, the commit) and
-`flight/commit_decision.json`.
+sequence number, time, attitude, pose and ground corners of each frame
+served), `conversation.jsonl` (the compiles, the revision, the Examiner's
+verdicts, the commit) and `flight/commit_decision.json`.
 
 ## Citation
 

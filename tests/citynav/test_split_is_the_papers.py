@@ -82,3 +82,11 @@ def test_the_fetched_split_is_the_papers_and_yields_its_selections():
 
     assert sha(1234, 2656, 1000) == (SHARED_1000_SELECTION_SHA, 1000)
     assert sha(1234, 0, 0) == (FULL_SPLIT_SELECTION_SHA, 5311)
+
+
+def test_a_missions_file_named_by_its_path_is_a_split(tmp_path):
+    missions = tmp_path / "flights.json"
+    missions.write_text("[]")
+    assert citynav_paths.split_path(str(missions)) == missions.resolve()
+    with pytest.raises(ValueError, match="Unknown split"):
+        citynav_paths.split_path(str(tmp_path / "absent.json"))

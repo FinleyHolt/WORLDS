@@ -36,7 +36,7 @@ class StubHarness:
         self.calls.append(("tasking", text, pose))
         return Tour(1, [Stop("stop_001", (50.0, 50.0), 86.0, 0.0)])
 
-    def at_stop(self, stop_id, pose, frame):
+    def at_stop(self, stop_id, pose, frame, frame_corners_xy=None):
         self.calls.append(("at_stop", stop_id, pose, frame))
         return Decision("commit", fid="f", name="n", xy=(50.0, 60.0), commit_path="judge")
 
