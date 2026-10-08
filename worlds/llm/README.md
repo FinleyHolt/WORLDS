@@ -57,7 +57,7 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   `message.reasoning` (or `reasoning_content`) and `usage`. A reply to a
   strict `json_schema` request must carry its reasoning: discovery sends one
   at reasoning effort 0.99, whatever the arm's (the model does not think at
-  the sweep's low rungs, and the probe tests the serve), and refuses a serve
+  effort `none`, and the probe tests the serve), and refuses a serve
   whose reply carries no reasoning (`reasoning_content`, or a think block
   leading the content) (its grammar applies from the
   first token, so the structured calls would not reason) or whose content,
