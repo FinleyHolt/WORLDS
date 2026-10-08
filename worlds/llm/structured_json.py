@@ -54,10 +54,7 @@ def parse_structured_json(text: str) -> tuple[dict, str]:
         value, end = decoder.raw_decode(body, first)
         held = first
         while (rest := body[end:].lstrip()).startswith("{"):
-            try:
-                value, n = decoder.raw_decode(rest)
-            except json.JSONDecodeError:
-                break
+            value, n = decoder.raw_decode(rest)
             held = len(body) - len(rest)
             end = held + n
     except json.JSONDecodeError as draft_error:

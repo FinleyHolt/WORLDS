@@ -43,7 +43,6 @@ def test_back_to_back_objects_yield_the_last():
     assert parse_structured_json('{"answer": "26"}{"answer": 26}')[0] == {"answer": 26}
     assert parse_structured_json('{"answer": "26"}\n{"answer": 26} tail') == (
         {"answer": 26}, '{"answer": 26} tail')
-    assert parse_structured_json(_JSON + " {broken")[0] == _OBJ
 
 
 @pytest.mark.parametrize("text", [
@@ -70,8 +69,15 @@ def test_a_draft_that_does_not_decode_is_skipped(text):
     '{"answer": 2{"answer": 26}',
     '{"a": {"b": 1}, cut{"answer": 26}',
     '{"answer": 2{"answer": 26} note {"x": 1}',
+    '{"answer": "26"}{"answer": 2',
+    '{"answer": "26"}{"answer": 26,}',
+    '{"verdict": "PASS"}{"verdict": "FAIL", "confid',
+    '{"a": 1,}{"answer": 26}{"answer": 2',
+    _JSON + " {broken",
 ], ids=["nested-cut", "plan-cut", "verdict-cut", "unescaped-quote", "ask-cut",
-        "bad-draft-then-cut", "cut-draft", "nested-then-cut", "prose-brace-after"])
+        "bad-draft-then-cut", "cut-draft", "nested-then-cut", "prose-brace-after",
+        "draft-then-cut", "draft-then-malformed", "verdict-draft-then-cut",
+        "bad-draft-held-then-cut", "answer-then-brace"])
 def test_a_cut_off_or_malformed_answer_raises(text):
     """An answer that does not decode raises (into the step's repair or
     retry) rather than yielding an object nested inside it."""
