@@ -159,7 +159,7 @@ def test_every_prior_node_is_osm(baked):
 def test_node_count_matches_the_osm_census(baked):
     tiles, stem = baked
     meta = json.loads((tiles / f"{stem}_meta.json").read_text())
-    stamp = meta["bake"]["v1_graph"]
+    stamp = meta["bake"]["v1_features"]
     source_dir = Path(json.loads((tiles / PROVENANCE_SIDECAR).read_text())["blocks"][stem]["source_dir"])
     src = (source_dir if source_dir.is_absolute() else _REPO_ROOT / source_dir) / f"{stem}_features.json"
     if src.exists():

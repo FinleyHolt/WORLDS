@@ -76,7 +76,7 @@ def load_block_assets(map_name: str) -> BlockAssets:
             f"Missing {meta_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
         )
     meta = json.loads(meta_path.read_text())
-    if "bake" not in meta:
+    if "v1_features" not in meta.get("bake", {}):
         raise FileNotFoundError(
             f"{meta_path} is the unbaked prior. Run benchmarks.citynav.bake_osm_tiles for this block first."
         )
