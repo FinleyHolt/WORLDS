@@ -98,16 +98,16 @@ def _slowed(monkeypatch, slow: str) -> None:
     """The ``slow`` tool answers last, whatever order the model called it in."""
     import time
 
-    from worlds.search.llm.tools import dispatch
+    from worlds.search.reasoning import tool_dispatch
 
-    inner = dispatch._dispatch_tool_inner
+    inner = tool_dispatch.tool_answer
 
     def late(ctx, name, args):
         if name == slow:
             time.sleep(0.3)
         return inner(ctx, name, args)
 
-    monkeypatch.setattr(dispatch, "_dispatch_tool_inner", late)
+    monkeypatch.setattr(tool_dispatch, "tool_answer", late)
 
 
 def _round_reads(engine, loop, order: list[int]) -> dict[int, list[str]]:

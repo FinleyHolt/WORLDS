@@ -133,12 +133,6 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
 }
 
 
-def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
-    """The tool's raw answer, before any tag; a pure read of the graph, so
-    a turn's calls may run it together."""
-    return _dispatch_tool_inner(ctx, name, args)
-
-
 def render_tool_answer(
     ctx: ToolContext, name: str, args: dict, result: Any, *, call_no: int
 ) -> str:
@@ -175,7 +169,9 @@ def render_tool_answer(
     return serialised
 
 
-def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
+def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
+    """The tool's raw answer, before any tag; a pure read of the graph, so
+    a turn's calls may run it together."""
     if name == "search_features":
         return search_features(
             ctx,
