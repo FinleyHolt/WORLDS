@@ -4,7 +4,8 @@ SGLang 0.5.18 at ``reasoning_effort: "none"`` answers a strict json_schema
 request with two back-to-back objects in the content: the model's
 unconstrained draft (the reasoning span its parser failed to split off),
 then the object the grammar held, e.g. ``{"answer": "26"}{"answer": 26}``.
-Interpret, Ask, the Examiner's verdict and the Judge each read the second.
+Interpret, Ask, the Examiner's verdict and the Judge each read the second,
+and no later request carries the draft back to the model.
 """
 
 from __future__ import annotations
@@ -44,6 +45,9 @@ def test_each_role_acts_on_the_second_object(wire, monkeypatch, role):
     assert (row["status"], row["commit_fid"], row["commit_path"], row["metrics"]["SR"]) == (
         "ok", "buildings_1", "judge", 1)
     assert wire.serve.roles().count("judge") == 1
+    draft = json.dumps(DRAFTS[role])
+    assert not [r for r, body in wire.serve.requests
+                if any(draft in str(m.get("content")) for m in body.get("messages", ()))]
     if role == "verdict":
         (stop,) = sorted((wire.out / row["workdir"]).glob("compile/turn_*/stop_*/stop_round.json"))
         verdicts = [o["verdict"] for o in json.loads(stop.read_text())["observations_with_verdicts"]

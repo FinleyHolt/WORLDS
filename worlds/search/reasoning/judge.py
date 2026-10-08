@@ -523,7 +523,7 @@ def _structured_call_with_repair(
             if not text.strip():
                 raise ValueError(f"{site}: empty content (finish_reason={choice.finish_reason})")
             try:
-                return parse_structured_json(text)
+                return parse_structured_json(text)[0]
             except json.JSONDecodeError as e:
                 raise ValueError(f"{site}: non-JSON content: {e}; text={text[:500]!r}") from e
         except ValueError as exc:

@@ -347,7 +347,7 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     content = str(message.get("content") or "")
     try:
         body = after_think(content)
-        answer = parse_structured_json(body).get("answer") if body.startswith("{") else None
+        answer = parse_structured_json(body)[0].get("answer") if body.startswith("{") else None
     except ValueError:
         answer = None
     if not isinstance(answer, int) or isinstance(answer, bool):

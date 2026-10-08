@@ -4,9 +4,10 @@ The served reasoner sometimes puts its think block into the content field
 (``<think>...</think>`` or ``</thinking>``, then the JSON, sometimes with
 prose after it), where ``json.loads`` would fail. At effort none it leaks the
 model's unconstrained draft object into the content ahead of the
-grammar-held one (``{"answer": "26"}{"answer": 26}``). This skips a leading
-think block, decodes the last of back-to-back objects and ignores what
-follows.
+grammar-held one (``{"answer": "26"}{"answer": 26}``), and that draft may
+not decode. This skips a leading think block, decodes the last of
+back-to-back objects (or, past a draft that does not decode, the last object)
+and ignores what follows.
 """
 
 from __future__ import annotations
@@ -33,22 +34,40 @@ def after_think(text: str) -> str:
     return body[close.end():].lstrip() if close else body
 
 
-def parse_structured_json(text: str) -> dict:
+def parse_structured_json(text: str) -> tuple[dict, str]:
     """The last of the back-to-back JSON objects opening ``text`` after any
-    leading think block.
+    leading think block, and ``text`` with the draft ahead of that object cut
+    (``text`` itself when there was none).
 
+    A draft that does not decode (cut off, a trailing comma, prose with a
+    brace) is skipped: the answer is then the last object after it.
     Raises ``json.JSONDecodeError`` when no JSON object follows.
     """
     body = after_think(text)
-    start = body.find("{")
-    if start < 0:
+    first = body.find("{")
+    if first < 0:
         raise json.JSONDecodeError("no JSON object in structured step content", body, 0)
     decoder = json.JSONDecoder()
-    value, end = decoder.raw_decode(body, start)
-    while (rest := body[end:].lstrip()).startswith("{"):
-        try:
-            value, n = decoder.raw_decode(rest)
-        except json.JSONDecodeError:
-            break
-        end = len(body) - len(rest) + n
-    return value
+    try:
+        value, end = decoder.raw_decode(body, first)
+        held = first
+        while (rest := body[end:].lstrip()).startswith("{"):
+            try:
+                value, n = decoder.raw_decode(rest)
+            except json.JSONDecodeError:
+                break
+            held = len(body) - len(rest)
+            end = held + n
+    except json.JSONDecodeError as draft_error:
+        held, k = -1, first
+        while (k := body.find("{", k + 1)) >= 0:
+            try:
+                value, end = decoder.raw_decode(body, k)
+            except json.JSONDecodeError:
+                continue
+            held, k = k, end - 1
+        if held < 0:
+            raise draft_error
+    if held == first:
+        return value, text
+    return value, text[: len(text) - len(body)] + body[held:]
