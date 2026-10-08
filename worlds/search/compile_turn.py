@@ -125,11 +125,15 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
 
     A turn that kept a Reasoner, without error, counts as a compile of
     ``instruction``. Every Reasoner returned with a persistent conversation
-    is armed (:func:`arm`); the ones the race kept are alive.
+    is armed (:func:`arm`); the ones the race kept are alive. A turn that
+    kept none while Reasoners are alive leaves them armed, with the tour
+    they planned.
     """
     s = state
     ensemble = result.get("ensemble") or {}
     reasoners_payload = result.get("reasoners") or []
+    if not (ensemble.get("alive_rids") or []) and s.reasoner_alive_rids:
+        return
 
     if (ensemble.get("alive_rids") or []) and not result.get("error"):
         s.compile_seq += 1

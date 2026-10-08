@@ -18,14 +18,12 @@ read them.
 
 ``--recording sensors.mcap`` observes with a recorded sortie's frames
 instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
-frame whose image centre met the ground nearest it, posed as the station
-posed a frame: through the
-sortie's ``--boresight`` file (north-up, the GNSS bias on the fix, the
-ground corners under the solved mount and the airframe's attitude) and
-registered on the map's ``--ortho`` (:mod:`benchmarks.flight.registration`),
-through the same
-:meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls; each
-frame served is a row of the mission's ``frames.jsonl``. A stop no frame
+frame whose image centre met the ground nearest it, posed through the
+sortie's ``--boresight`` file (the GNSS bias on the fix, the ground corners
+under the solved mount and the airframe's attitude) and registered on the
+map's ``--ortho`` (:mod:`benchmarks.flight.registration`), through the same
+:meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls;
+each frame served is a row of the mission's ``frames.jsonl``. A stop no frame
 looked within ``--max-offset`` metres of ends the mission there
 (``ended_by: unimaged``), and the Judge answers on what the stops before it
 saw. Replaying the paper's sortie with the code in this tree::
@@ -71,8 +69,8 @@ class KinematicVehicle:
 
     xy: tuple[float, float]
     z: float
+    speed_mps: float
     heading_deg: float = 0.0
-    speed_mps: float = 5.0
     t: float = 0.0
 
     def pose(self) -> dict[str, float]:
@@ -109,8 +107,8 @@ def fly_one(
     taskings: list[tuple[float, str]],
     frames: Recording | None = None,
     max_offset_m: float = MAX_OFFSET_M,
-    speed_mps: float = 5.0,
-    hold_s: float = 3.0,
+    speed_mps: float,
+    hold_s: float,
     resume_from: str | None = None,
 ) -> dict:
     """Fly one mission to its row: start, legs, stops, revisions, commit.
@@ -223,8 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     harness = FlightHarness(args.config, out_root, split=args.set)
     followups = json.loads(Path(args.followups).read_text()) if args.followups else {}
     entries = _entries(harness, args)
-    frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight),
-                       MapOrtho(args.ortho, entries[0]["map"])) if args.recording else None
+    try:
+        frames = Recording(args.recording, entries[0]["map"], Boresight.load(args.boresight),
+                           MapOrtho(args.ortho, entries[0]["map"])) if args.recording else None
+    except BlockAssetError as exc:
+        print(unloadable_block_line(exc), file=sys.stderr)
+        return 1
     for entry in entries:
         text = followups.get(entry.get("episode_id")) or args.tasking
         try:

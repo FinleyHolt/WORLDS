@@ -1,10 +1,10 @@
 """A recorded frame registered on the map's imagery, as the station registered each frame it served.
 
 The station's corrector rendered the map's ortho at the frame's posed
-camera (the expected view, at a quarter of the frame's pixels), read the
-edge structure of both (the gradient normalised against its median as a
-noise floor, squared into its structure tensor), and correlated the centre
-half of the render across the whole frame. The peak is how far the frame's
+camera (the expected view, at a quarter of the frame's width and height),
+read the edge structure of both (the gradient normalised against its
+median as a noise floor, squared into its structure tensor), and
+correlated the centre half of the render across the whole frame. The peak is how far the frame's
 content sits from where the chain put it; through the projector's
 Jacobian at the point under the camera it is the ground shift to add to
 the camera's position. A peak under :data:`RESPONSE_MIN` is a frame the map
@@ -17,7 +17,6 @@ their north edge. The ground is flat at the block's floor.
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
@@ -25,12 +24,11 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from benchmarks.citynav.paths import tile_stem
-from benchmarks.flight.recording import Boresight, camera_to_enu, ground_corners
+from benchmarks.flight.recording import Boresight, block_meta, camera_to_enu, ground_corners
 
 #: A correlation peak under this is refused: the frame met structure the map does not hold.
 RESPONSE_MIN = 0.4
-#: The frame and the expected view are read at this fraction of the frame's pixels.
+#: The frame and the expected view are read at 1/DOWN of the frame's width and height.
 DOWN = 4
 #: The part of the expected view, about its centre, that is searched for across the frame.
 TEMPLATE_FRACTION = 0.5
@@ -40,7 +38,7 @@ class MapOrtho:
     """The map's imagery over ``map_name``'s bake bounds."""
 
     def __init__(self, path: str | Path, map_name: str) -> None:
-        b = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())["bounds"]
+        b = block_meta(map_name)["bounds"]
         self.x0, self.y0, self.x1, self.y1 = (float(b[k]) for k in ("x_min", "y_min", "x_max", "y_max"))
         Image.MAX_IMAGE_PIXELS = None
         self.rgb = np.asarray(Image.open(path).convert("RGB"))
@@ -87,9 +85,7 @@ class MapOrtho:
         o = pixel(0.0, 0.0)
         de, dn = -np.linalg.solve(np.column_stack([pixel(1.0, 0.0) - o, pixel(0.0, 1.0) - o]), [du, dv])
         record = {"applied": False, "response": round(response, 4)}
-        if not (math.isfinite(de) and math.isfinite(dn)):
-            record["why"] = "the frame's offset put the camera nowhere"
-        elif response < RESPONSE_MIN:
+        if response < RESPONSE_MIN:
             record["why"] = f"the frame does not register: response {response:.2f} under {RESPONSE_MIN}"
         else:
             record.update(applied=True, shift_e_m=float(de), shift_n_m=float(dn))
@@ -135,7 +131,8 @@ def joint_ncc(window: np.ndarray, template: np.ndarray) -> np.ndarray | None:
 def offset(frame_rgb: np.ndarray, view_rgb: np.ndarray) -> tuple[float, float, float]:
     """``(du, dv, response)``: the frame's content sits ``(du, dv)`` frame
     pixels from where the view (at ``1/DOWN`` of the frame's size) puts it,
-    and the correlation's peak."""
+    and the correlation's peak; a view with no structure has none, and
+    reads ``(0, 0, 0)``."""
     a = structure(cv2.cvtColor(view_rgb, cv2.COLOR_RGB2GRAY), 1)
     b = structure(cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY), DOWN)
     _c, h, w = a.shape
@@ -143,6 +140,6 @@ def offset(frame_rgb: np.ndarray, view_rgb: np.ndarray) -> tuple[float, float, f
     y0, x0 = (h - th) // 2, (w - tw) // 2
     score = joint_ncc(b, a[:, y0:y0 + th, x0:x0 + tw])
     if score is None:
-        return float("nan"), float("nan"), 0.0
+        return 0.0, 0.0, 0.0
     _lo, peak, _at_lo, at = cv2.minMaxLoc(score)
     return float(at[0] - x0) * DOWN, float(at[1] - y0) * DOWN, float(peak)

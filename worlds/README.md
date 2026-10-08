@@ -441,17 +441,18 @@ policy seam of §7 is untouched.
 | Part | Where |
 | --- | --- |
 | The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`; `resume` reuses a recorded compile) |
-| The observation from a camera frame: the sensor's ground rectangle as the projection corners | `worlds/perception/frame_observation.py::live_observation` |
+| The observation from a camera frame: the sensor's ground rectangle as the projection corners, or a posed frame rectified north-up by the perspective its four ground corners give | `worlds/perception/frame_observation.py::live_observation` |
 | Another process as the vehicle (the aircraft's ground station): line-JSON on stdin/stdout | `benchmarks/flight/stdio_server.py` |
 | The twin: a kinematic vehicle over the ortho, a revision landing mid-leg | `benchmarks/flight/twin.py` |
-| The as-flown replay: a recorded sortie's `sensors.mcap`, the frame that looked nearest each stop this code plans served as the station served it (through the sortie's `boresight.json`, registered on the map's ortho), a stop the sortie never imaged ending the mission (`twin --recording`; the `flight` extra's two packages, which the lock does not carry: `pip install 'mcap>=1.1' 'pyproj>=3.6'`) | `benchmarks/flight/recording.py`, `benchmarks/flight/registration.py` |
+| The as-flown replay: a recorded sortie's `sensors.mcap`, the frame that looked nearest each stop this code plans, posed through the sortie's `boresight.json` and registered on the map's ortho, a stop the sortie never imaged ending the mission (`twin --recording`; the `flight` extra's two packages, which the lock does not carry: `pip install 'mcap>=1.1' 'pyproj>=3.6'`) | `benchmarks/flight/recording.py`, `benchmarks/flight/registration.py` |
 | The paper's three field tasks: an unnamed parking lot grounded through a named building, a pool, a red SUV absent from the map | `benchmarks/stanford/paper_flights.json` (the `stanford_paper` set, `paths.LOCAL_SPLITS`) |
 | The Roble twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` (`tiles/roble` → `tiles/roble_v1`), `configs/stanford.yaml` |
 
 What differs from the bench, on purpose: the vehicle perceives and grades
-one stop at a time, the segmenter's concept union grows with each compile
-instead of freezing after the first, and a revised instruction recompiles
-from the vehicle's pose and replaces the tour. Rows land through
+one stop at a time, and a revised instruction recompiles from the vehicle's
+pose and replaces the tour, continuing the live Reasoners under the
+mission's concept union (a recompile with no Reasoner armed adds its union
+to the segmenter's concepts). Rows land through
 `record.write_attempt` under one `run_manifest.json` per out root, so
 `run_report` reads a flight root the way it reads a bench run, with one
 difference that follows from the manifest: it selects every mission of the

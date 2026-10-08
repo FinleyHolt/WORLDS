@@ -11,6 +11,11 @@ first, the corners become the footprint's north-aligned bounding box, and
 the canvas the rotation left empty carries zero depth (dropped by the
 projector). The ground is taken as flat at the tile floor under a level
 airframe: depth is ``altitude - ground`` everywhere and tilt is ignored.
+
+A caller that posed the frame itself hands its four ground corners: the
+frame is then warped by the perspective they give onto a north-up canvas
+over their bounding box, so a tilted camera's pixels land where it saw
+them, and the canvas the frame does not reach carries zero depth.
 """
 
 from __future__ import annotations
@@ -43,19 +48,17 @@ def live_observation(
     ``frame_rgb`` is ``(h, w, 3)`` uint8 RGB. ``upscale_px`` resamples a
     frame whose long side is shorter by the smallest whole factor reaching
     it, as the ortho crop is (``rgb_upscale_px``), so small objects reach
-    the segmenter's tile size. ``corners_xy`` (``[FL, FR, BR, BL]``) are
-    taken as given when the caller posed the frame itself; it is then not
-    turned.
+    the segmenter's tile size. ``corners_xy`` (``[FL, FR, BR, BL]``, where
+    the corner pixels' centres meet the ground) come from a caller that
+    posed the frame itself; the frame is then rectified onto them
+    (:func:`_rectified`).
     """
     rgb = np.ascontiguousarray(frame_rgb, dtype=np.uint8)
     if rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError(f"live_observation wants an (h, w, 3) RGB frame, got {rgb.shape}")
+    factor = 1
     if upscale_px and max(rgb.shape[:2]) < int(upscale_px):
         factor = -(-int(upscale_px) // max(rgb.shape[:2]))
-        from PIL import Image
-
-        rgb = np.asarray(Image.fromarray(rgb).resize(
-            (rgb.shape[1] * factor, rgb.shape[0] * factor), Image.LANCZOS), dtype=np.uint8)
     height_m = float(altitude_m) - float(ground_z_m)
     if height_m <= 0.0:
         raise ValueError(
@@ -65,15 +68,20 @@ def live_observation(
         given = [(float(p[0]), float(p[1])) for p in corners_xy]
         if len(given) != 4:
             raise ValueError(f"corners_xy wants four corners [FL, FR, BR, BL], got {len(given)}")
-        h, w = rgb.shape[:2]
+        rgb, depth, corners = _rectified(rgb, given, height_m, factor)
         return Observation(
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
             rgb=rgb,
-            depth=np.full((h, w), height_m, dtype=np.float32),
+            depth=depth,
             tile=tile,
-            ortho_view_corners_xy=tuple(given),
+            ortho_view_corners_xy=tuple(corners),
         )
+    if factor > 1:
+        from PIL import Image
+
+        rgb = np.asarray(Image.fromarray(rgb).resize(
+            (rgb.shape[1] * factor, rgb.shape[0] * factor), Image.LANCZOS), dtype=np.uint8)
     half_across = height_m * math.tan(math.radians(sensor.intrinsics.hfov_deg) / 2.0)
     half_along = height_m * math.tan(math.radians(sensor.intrinsics.vfov_deg) / 2.0)
     corners = frame_corners_xy(
@@ -95,6 +103,34 @@ def live_observation(
         tile=tile,
         ortho_view_corners_xy=tuple(corners),
     )
+
+
+def _rectified(
+    rgb: np.ndarray, corners: list[tuple[float, float]], height_m: float, factor: int
+) -> tuple[np.ndarray, np.ndarray, list[tuple[float, float]]]:
+    """The frame warped by the perspective its four ground corners give onto
+    a north-up canvas over their bounding box, at the frame's mean ground
+    sample divided by ``factor``; the depth is zero where the frame does not
+    reach. Returns the canvas, its depth and its corners ``[TL, TR, BR, BL]``."""
+    import cv2
+
+    h, w = rgb.shape[:2]
+    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    # The shoelace area of the footprint over the pixel-centre grid it spans.
+    area = 0.5 * abs(sum(xs[i] * ys[i - 1] - xs[i - 1] * ys[i] for i in range(4)))
+    m_per_px = math.sqrt(area / (max(w - 1, 1) * max(h - 1, 1))) / factor
+    cw, ch = round((x1 - x0) / m_per_px) + 1, round((y1 - y0) / m_per_px) + 1
+    # Corner pixel centres onto where their ground falls on the canvas.
+    src = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
+    dst = np.float32([[(x - x0) / (x1 - x0) * (cw - 1), (y1 - y) / (y1 - y0) * (ch - 1)] for x, y in corners])
+    warp = cv2.getPerspectiveTransform(src, dst)
+    out = cv2.warpPerspective(rgb, warp, (cw, ch), flags=cv2.INTER_LANCZOS4 if factor > 1 else cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    seen = cv2.warpPerspective(np.ones((h, w), np.uint8), warp, (cw, ch), flags=cv2.INTER_NEAREST,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    depth = np.where(seen > 0, np.float32(height_m), np.float32(0.0)).astype(np.float32)
+    return np.ascontiguousarray(out), depth, [(x0, y1), (x1, y1), (x1, y0), (x0, y0)]
 
 
 def _turn_north_up(

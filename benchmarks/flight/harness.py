@@ -15,9 +15,10 @@ owns the vehicle:
   Recompile over the same world state and return the new tour.
 
 Every call reuses the bench's engine and phase order, one stop at a time.
-Two differences: the segmenter's concept union grows with each compile
-instead of freezing, and a revised instruction replaces the tour from the
-vehicle's pose. Rows and the manifest land as the bench's do, so
+Two differences: a revised instruction replaces the tour from the
+vehicle's pose, and its compile continues the live Reasoners under the
+mission's concept union; a recompile with no Reasoner armed adds its union
+to the segmenter's concepts. Rows and the manifest land as the bench's do, so
 ``run_report`` reads a flight root (a sortie that flew only some missions
 needs ``--allow-partial``).
 """
@@ -235,23 +236,33 @@ class FlightHarness:
         """Open a mission at the launch pose and compile the instruction.
 
         Returns the tour to fly; an empty one means no Reasoner grounded a
-        stop, and :meth:`end` lands the row.
+        stop, and :meth:`end` lands the row. A compile that raises closes
+        the mission, and no row lands.
         """
         self._open_mission(**kw)
-        self._compile(kw["instruction"], first=True)
+        try:
+            self._compile(kw["instruction"], first=True)
+        except BaseException:
+            self._close()
+            raise
         return self.remaining()
 
     def resume(self, src_workdir: str | Path, **kw) -> Tour:
         """Open a mission and restore a prior compile's concept union and
         tour (``compile/turn_<NNNN>/`` under ``src_workdir``) instead of
-        paying for one. The mission writes only into its own workdir.
+        paying for one. The mission writes only into its own workdir; a
+        restore that raises closes it, and no row lands.
         """
         src = Path(src_workdir)
         self._open_mission(**kw)
         m = self._open()
-        summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
-        # The tour is the restored turn's own.
-        m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
+        try:
+            summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
+            # The tour is the restored turn's own.
+            m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
+        except BaseException:
+            self._close()
+            raise
         self._say("resume", f"turn {summary['turn']} from {src.name}: "
                             f"{len(summary['sam_concepts'])} concept(s), "
                             f"{len(m.feature_tour.viewpoints)} stop(s)")
@@ -346,7 +357,8 @@ class FlightHarness:
     def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
         """Close the mission and land its row. ``pose`` is where the vehicle
         ended, the row's ``final_pos_xy`` (not a visit). A mission ended with
-        no commit runs the Judge's forced schema first, as the bench does.
+        no commit runs the Judge's forced schema first, as the bench does,
+        unless ``reason`` is ``"abort"``.
         """
         m = self._open()
         sl = m.search_loop
@@ -365,13 +377,18 @@ class FlightHarness:
         rec = self._row(snap, reason)
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)
         self._say("ended", f"{reason}: commit={landed.get('commit_fid')} via {landed.get('commit_path')}")
+        self._close()
+        return landed
+
+    # -- internals ---------------------------------------------------------
+
+    def _close(self) -> None:
+        """Close the open mission without a row: its log handler goes."""
+        m = self._open()
         if m.log_handler is not None:
             logging.getLogger().removeHandler(m.log_handler)
             m.log_handler.close()
         self.mission = None
-        return landed
-
-    # -- internals ---------------------------------------------------------
 
     def _open(self) -> _Mission:
         if self.mission is None:
@@ -411,7 +428,8 @@ class FlightHarness:
             # tour being flown.
             if first:
                 m.feature_tour = FeatureTour.empty()
-            self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; the tour stands")
+            stands = "no tour" if first else "the tour stands"
+            self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; {stands}")
             return
         m.feature_tour = FeatureTour.from_tour_json(m.workdir)
         m.feature_tour.cursor = 0
@@ -420,7 +438,7 @@ class FlightHarness:
         stops = ", ".join(str(vp.fid) for vp in m.feature_tour.viewpoints)
         self._say("compile", f"turn {seq}: {n_stops} stops in {wall:.0f} s: {stops}")
 
-    def _observe(self, frame_rgb: np.ndarray | None, frame_corners_xy: list | None = None):
+    def _observe(self, frame_rgb: np.ndarray | None, frame_corners_xy: list | None):
         m = self._open()
         cfg = self.cfg
         if frame_rgb is None:
@@ -496,13 +514,15 @@ class FlightHarness:
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
         track = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
+        # The track opens at the launch pose; every later point is a stop.
+        steps = max(0, len(track) - 1)
         committed = snap.confirmed_target_xy
         pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
         if m.target_xy is not None:
             rec = score_row(
                 cfg=self.cfg,
                 episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
-                track=track, pred_xy=pred_xy, steps_taken=len(track),
+                track=track, pred_xy=pred_xy, steps_taken=steps,
                 detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
                 final_xy=final_xy,
             )
@@ -510,7 +530,7 @@ class FlightHarness:
             rec = {
                 "episode_id": m.mission_id, "map_name": m.map_name, "final_pos_xy": list(final_xy),
                 "visited_xy": [list(p) for p in track],
-                "metrics": {"steps_taken": len(track)},
+                "metrics": {"steps_taken": steps},
                 "llm_usage": episode_usage(clear=True),
             }
         rec["metrics"].update(turns=m.turns, ended_by=reason,
@@ -534,15 +554,15 @@ class FlightHarness:
         seen = ", ".join(f"{k} x{v}" for k, v in sorted(labels.items(), key=lambda kv: -kv[1])[:8]) or "nothing"
         lines = [f"stop {fid}: segmented {seen}"]
         for o in observations:
-            # ``advance_at_stop_prep`` pairs each observation with its verdict.
-            v = o.get("verdict") if isinstance(o.get("verdict"), dict) else o
-            if not isinstance(v, dict) or "predicates_passed" not in v:
+            # ``advance_at_stop_prep`` pairs each observation with its verdict
+            # record, empty when the Examiner graded nothing there.
+            v = o["verdict"]
+            if "predicates_passed" not in v:
                 continue
             lines.append(
-                f"examiner {v.get('candidate_fid') or v.get('target_fid')} "
-                f"({int(v.get('n_crops') or 0)} crops, {float(v.get('confidence') or 0):.2f}): "
-                f"PASS {v.get('predicates_passed')} FAIL {v.get('predicates_failed')} "
-                f"UNKNOWN {v.get('predicates_unknown')}"
+                f"examiner {v['candidate_fid']} ({v['n_crops']} crops, {v['confidence']:.2f}): "
+                f"PASS {v['predicates_passed']} FAIL {v['predicates_failed']} "
+                f"UNKNOWN {v['predicates_unknown']}"
             )
         self._say("stop", "\n".join(lines))
 

@@ -10,7 +10,7 @@ newline-delimited JSON:
     in   {"cmd": "tasking", "text": ..., "pose": {x, y, z, heading_deg}}
     in   {"cmd": "at_stop", "stop_id": ..., "pose": {...}, "frame": "<path.jpg>" | "frame_b64": "<base64>" | null,
           "frame_corners_xy": [[x, y], [x, y], [x, y], [x, y]] | null}   the frame's ground footprint [FL, FR, BR, BL], when the caller posed it
-    in   {"cmd": "end", "reason": ..., "pose": {...} | null}
+    in   {"cmd": "end", "reason": ..., "pose": {...} | null}   "abort" skips the forced Judge
     in   {"cmd": "shutdown"}
     out  {"event": "ready", "pid", "config", "out_root", "split", "model"}   once, warm
     out  {"event": "catalog", "missions": [...]}
@@ -20,7 +20,7 @@ newline-delimited JSON:
     out  {"event": "commit", "fid", "name", "xy", "commit_path"}   fly to xy and hold; then "end"
     out  {"event": "ended", "row": {...}}             the mission closed (after "end", or with no commit)
     out  {"event": "transcript", "kind", "said", ...}  as the harness says it
-    out  {"event": "fatal", "cmd", "detail"}          the command failed; the mission may be gone
+    out  {"event": "fatal", "cmd", "detail"}          the command failed; a failed start leaves no mission open, any other leaves the mission as it was
     out  {"event": "error", "detail"}                 a line that is not JSON, or an unknown cmd; the mission is untouched
     out  {"event": "bye"}                             after shutdown
 

@@ -120,8 +120,8 @@ def test_below_the_floor_refuses():
 @pytest.mark.parametrize("yaw", [90.0, 37.0, 250.0])
 def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
     """A mask drawn on the frame lands on the same tile cells whether the frame
-    is read at the vehicle's heading (through its own corners) or turned
-    north-up, as every frame is."""
+    is handed over with its corners at the vehicle's heading (rectified onto
+    them) or sized from the sensor and turned north-up."""
     pose = (400.0, 300.0)
     tile = TileFrame(0.0, 0.0, 2.0, (584, 781))
     frame = np.zeros((768, 1024, 3), dtype=np.uint8)
@@ -136,7 +136,8 @@ def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
                                ground_z_m=GROUND, tile=tile, corners_xy=at_heading)
     north = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=yaw, sensor=ARCHER,
                              ground_z_m=GROUND, tile=tile)
-    assert north.rgb.shape != heading.rgb.shape or yaw % 180 == 0
+    hfl, hfr, _hbr, hbl = heading.ortho_view_corners_xy
+    assert hfl[0] == hbl[0] and hfl[1] == hfr[1]
     fl, fr, br, bl = north.ortho_view_corners_xy
     assert fl[0] < fr[0] and fl[1] > bl[1] and fl[0] == bl[0] and fl[1] == fr[1]
     # The turned canvas's empty corners carry no depth (a quarter turn leaves none).
@@ -157,8 +158,9 @@ def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
 
 
 def test_given_corners_are_taken_as_the_frame_footprint():
-    """A caller that posed the frame hands its corners over; they are used
-    as given, unturned, and a mask lands under them."""
+    """A caller that posed the frame hands its corners over; a north-up
+    rectangle's are the canvas's own, the pixels untouched, and a mask lands
+    under them."""
     pose = (400.0, 300.0)
     tile = TileFrame(0.0, 0.0, 2.0, (584, 781))
     frame = np.zeros((600, 600, 3), dtype=np.uint8)
@@ -166,6 +168,10 @@ def test_given_corners_are_taken_as_the_frame_footprint():
     obs = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=111.0, sensor=ARCHER,
                            ground_z_m=GROUND, tile=tile, corners_xy=corners)
     assert obs.ortho_view_corners_xy == tuple(corners) and obs.rgb.shape == (600, 600, 3)
+    frame[100:140, 200:260] = (10, 200, 30)
+    same = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=111.0, sensor=ARCHER,
+                            ground_z_m=GROUND, tile=tile, corners_xy=corners)
+    assert np.array_equal(same.rgb, frame) and float(same.depth.min()) == pytest.approx(H)
     mask = np.zeros((600, 600), dtype=bool)
     mask[0:60, 0:60] = True  # the frame's top-left: the FL corner's ground
     proj = _project(MaskRegion.from_full(mask), obs, tile)

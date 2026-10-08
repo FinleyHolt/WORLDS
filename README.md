@@ -379,15 +379,16 @@ sees.
 | Tasking | an operator's revision mid-mission recompiles from the vehicle's pose over the same world state (a delta compile), and the new tour replaces the old | `FlightHarness.tasking` |
 | Resume | a mission restores a recorded compile's Reasoners and concept union instead of compiling again | `FlightHarness.resume`, `worlds/search/resume.py` |
 | Twin | a kinematic vehicle flies each leg at cruise on a simulated clock and observes the ortho where it arrives; a revision can land mid-leg | `twin.py` |
-| As-flown replay | the twin over a sortie's recording: each mission compiled by this tree's code, and at each stop it plans, the frame whose image centre met the ground nearest that stop, posed as the station poses a frame: through the sortie's calibration (`boresight.json`: the GNSS bias, the camera's mount and field of view) with the airframe's attitude, registered on the map's ortho (the expected view's edge structure correlated with the frame's, the shift kept at a response of 0.4 or more, a refused frame taking the shift of the registered frame nearest it in time), and turned north-up, through the same `at_stop` the station calls; a stop no frame looked within `--max-offset` (20 m) of ends the mission (`ended_by: unimaged`) | `twin.py --recording`, `recording.py`, `registration.py` |
+| As-flown replay | the twin over a sortie's recording: each mission compiled by this tree's code, and at each stop it plans, the frame whose image centre met the ground nearest that stop, posed through the sortie's calibration (`boresight.json`: the GNSS bias, the camera's mount and field of view) with the airframe's attitude, registered on the map's ortho (the expected view's edge structure correlated with the frame's, the shift kept at a response of 0.4 or more, a refused frame taking the shift of the registered frame nearest it in time within 60 s, else unshifted), through the same `at_stop` the station calls, which rectifies it north-up by the perspective its four ground corners give; a stop no frame looked within `--max-offset` (20 m) of ends the mission (`ended_by: unimaged`) | `twin.py --recording`, `recording.py`, `registration.py` |
 
 The flight is the CityNav harness's engine driven one stop at a time: the
 same config loader, block graph, segmenter client, compiler, Examiner,
 Reasoners and Judge, and rows scored and landed as a bench episode's, so
 `run_report` reads a flight root. `configs/stanford.yaml` is an override of
-the control. Three things differ on purpose: the vehicle perceives and grades
-one stop at a time, the concept union grows with each compile, and a
-revision replaces the tour ([`worlds/README.md`
+the control. Two things differ on purpose: the vehicle perceives and grades
+one stop at a time, and a revision replaces the tour, its compile
+continuing the live Reasoners under the mission's concept union, a
+recompile with no Reasoner armed adding its union to the segmenter's ([`worlds/README.md`
 §8](worlds/README.md#8-the-same-method-flown-by-a-vehicle)).
 
 With the CityNav setup above (the bake, the rasters, the split and both

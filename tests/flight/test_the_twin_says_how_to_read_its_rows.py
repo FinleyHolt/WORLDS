@@ -63,3 +63,17 @@ def test_the_station_hears_a_block_it_cannot_load_in_one_line():
                                                            "start_xy": [0, 0]}) + "\n"), out)
     (fatal,) = [e for e in map(json.loads, out.getvalue().splitlines()) if e["event"] == "fatal"]
     _one_line(fatal["detail"])
+
+
+def test_a_replay_over_a_missing_bake_is_told_in_one_line(tmp_path, monkeypatch, capsys):
+    """``--recording`` reads the block's georef and bounds before it flies;
+    a bake that is not there ends in the same one line."""
+    monkeypatch.setattr(twin, "require_checkout", lambda: None)
+    monkeypatch.setattr(twin, "load_env", lambda: None)
+    monkeypatch.setattr(twin, "FlightHarness", _NoBlock)
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tmp_path / "tiles"))
+    boresight = tmp_path / "boresight.json"
+    boresight.write_text(json.dumps({"sensor": {"hfov_deg": 90.0, "vfov_deg": 73.7}, "nav_chain": {}}))
+    assert twin.main(["--out-root", str(tmp_path / "out"), "--recording", str(tmp_path / "sensors.mcap"),
+                      "--boresight", str(boresight), "--ortho", str(tmp_path / "ortho.png")]) == 1
+    _one_line(capsys.readouterr().err)
