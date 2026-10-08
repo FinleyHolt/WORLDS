@@ -11,6 +11,7 @@ mission's id.
 
 from __future__ import annotations
 
+import json
 import logging
 from types import SimpleNamespace
 
@@ -45,6 +46,8 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
                    start_xy=(10.0, 20.0), episode_id="m::1#0")
     assert compiled == ["find the car"]
     assert tour.stops == [] and isinstance(h.mission.search_loop, SearchLoop)
+    said = [json.loads(line)["said"] for line in (h.mission.workdir / "conversation.jsonl").read_text().splitlines()]
+    assert said[-1].startswith("turn 0: no stops resolved") and said[-1].endswith("; no tour")
     row = h.end("abort")
     assert row["episode_id"] == "m::1#0" and h.mission is None
 

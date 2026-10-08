@@ -426,7 +426,8 @@ class FlightHarness:
             # tour being flown.
             if first:
                 m.feature_tour = FeatureTour.empty()
-            self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; the tour stands")
+            stands = "no tour" if first else "the tour stands"
+            self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; {stands}")
             return
         m.feature_tour = FeatureTour.from_tour_json(m.workdir)
         m.feature_tour.cursor = 0
