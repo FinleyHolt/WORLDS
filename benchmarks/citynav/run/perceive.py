@@ -82,9 +82,7 @@ def perceive_stops(
     observations = render_stops(
         frames, cfg=cfg, episode=episode, tile_frame=tile_frame, pass_idx=pass_idx
     )
-    detections = segment_stops(
-        frames, observations, perception=perception, pass_idx=pass_idx
-    )
+    detections = segment_stops(observations, perception=perception, pass_idx=pass_idx)
     fold_stops(
         frames, observations, detections, state=state,
         search_loop=search_loop,
@@ -181,7 +179,6 @@ def render_stops(
 
 
 def segment_stops(
-    frames: list[StopFrame],
     observations: list[Any],
     *,
     perception,
