@@ -209,12 +209,14 @@ class BaselineHarness:
         upstream GeoNav's calls carry none: the answer is read out of the
         reply text (:func:`_extract_json`). An answer that is not the
         schema's JSON, or a reply the reasoning cut short, goes through a
-        grammar-constrained call with reasoning off. The effort is the run
-        config's, the headline arm's. ``array_key`` reads a bare JSON array
-        answer as ``{array_key: array}``.
+        grammar-constrained call with reasoning off, read as the method's
+        structured roles read theirs (``parse_structured_json``). The effort
+        is the run config's, the headline arm's. ``array_key`` reads a bare
+        JSON array answer as ``{array_key: array}``.
         """
         from worlds.llm.http import chat_completions_raw
         from worlds.llm.sampling import thinking_sampling_kwargs
+        from worlds.llm.structured_json import parse_structured_json
 
         base_url = endpoint_base_url()
         api_key = os.environ.get("LLM_API_KEY", "EMPTY")
@@ -249,18 +251,14 @@ class BaselineHarness:
                         [{"role": "user", "content": RESHAPE_PROMPT.format(answer=text[-12000:])}],
                         dial="none", cap=RESHAPE_MAX_TOKENS, response_format=strict,
                     )
-                    parsed = _extract_json(shaped, required)
-                    if parsed is not None:
-                        self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
-                        return parsed
-                    raise ValueError(f"{site}: the reshape call returned no schema JSON")
+                    parsed = parse_structured_json(shaped)[0]
+                    self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
+                    return parsed
                 # No answer at all: the reasoning span ate the cap.
                 shaped, _ = call(messages, dial="none", cap=RESHAPE_MAX_TOKENS, response_format=strict)
-                parsed = _extract_json(shaped, required)
-                if parsed is not None:
-                    self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
-                    return parsed
-                raise ValueError(f"{site}: no schema JSON after a truncated reasoning span")
+                parsed = parse_structured_json(shaped)[0]
+                self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
+                return parsed
             except ValueError as exc:
                 last = exc
         raise RuntimeError(f"{site}: no JSON after {attempts} attempts") from last

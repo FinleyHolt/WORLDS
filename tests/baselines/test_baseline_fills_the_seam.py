@@ -205,6 +205,23 @@ def test_the_reshape_reads_the_tail_of_a_long_answer(scripted_llm):
     assert "FINAL: pick mark three." in sent[1]["messages"][0]["content"]
 
 
+@pytest.mark.parametrize("free", ["The answer is the left building.", ""])
+def test_a_reshape_cut_off_after_a_draft_is_retried_never_read_as_the_draft(scripted_llm, free):
+    """The grammar call's reply is read as the method's structured roles
+    read theirs (``parse_structured_json``): a draft ahead of the held
+    answer is cut, and a held answer cut off after a draft that decodes
+    raises into the retry. Both reshape calls: after prose, and after a
+    reasoning span that left no answer."""
+    schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
+    ask = [{"role": "user", "content": "which?"}]
+    h, _ = scripted_llm("visa", [free, '{"pick": 1}{"pick": 3}'])
+    assert h.llm_json(ask, schema, "pick") == {"pick": 3}
+    h, sent = scripted_llm("visa", [free, '{"pick": 1}{"pi', free, '{"pick": 1}{"pick": 3'])
+    with pytest.raises(RuntimeError, match="no JSON after 2 attempts"):
+        h.llm_json(ask, schema, "pick")
+    assert len(sent) == 4
+
+
 def test_a_street_is_widened_to_its_carriageway_from_its_tags():
     """A 6 m ribbon never contained a parked car; CityRefer's road landmarks
     were the paved surface. Width tag first, lanes next, then the class."""
