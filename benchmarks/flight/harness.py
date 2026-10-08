@@ -357,7 +357,8 @@ class FlightHarness:
     def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
         """Close the mission and land its row. ``pose`` is where the vehicle
         ended, the row's ``final_pos_xy`` (not a visit). A mission ended with
-        no commit runs the Judge's forced schema first, as the bench does.
+        no commit runs the Judge's forced schema first, as the bench does,
+        unless ``reason`` is ``"abort"``.
         """
         m = self._open()
         sl = m.search_loop
