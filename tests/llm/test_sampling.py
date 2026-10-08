@@ -44,10 +44,9 @@ def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(
     monkeypatch,
 ) -> None:
     # The arm names its effort and the request carries it, verbatim and at
-    # the top level. The WIRE TYPE is the point: a serve that takes the
-    # field refuses a JSON float for it (``invalid type: floating point
-    # 0.99, expected a string``), so the assertion is on the serialized
-    # bytes — a str that json.dumps quotes — not merely on the dict value.
+    # the top level: the run sends the arm's string as written, so the
+    # assertion is on the serialized bytes (a str that json.dumps quotes),
+    # not merely on the dict value.
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     kwargs = thinking_sampling_kwargs(temperature=1.0)
     assert kwargs["reasoning_effort"] == "0.99"
@@ -61,8 +60,8 @@ def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(
 
 def test_reasoning_effort_is_never_parsed_into_a_number(monkeypatch) -> None:
     # Every rung stays the string the arm wrote: a named level is not
-    # mapped to its float, and a numeric one is not parsed and re-emitted.
-    # Either translation would send the type the serve rejects.
+    # mapped to its float, and a numeric one is not parsed and re-emitted:
+    # the run sends the arm's string as written.
     for named in ("high", "max", "none"):
         monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", named)
         assert thinking_sampling_kwargs(temperature=1.0)["reasoning_effort"] == named
