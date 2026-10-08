@@ -147,5 +147,5 @@ def test_built_cache_matches_the_rasterising_build(baked):
     assert got.fids == want.fids
     np.testing.assert_array_equal(got.centroids, want.centroids)
     np.testing.assert_array_equal(got.cell_counts, want.cell_counts)
-    for i in range(len(got)):
+    for i in range(len(got.fids)):
         np.testing.assert_array_equal(got.cells_flat(i), want.cells_flat(i))

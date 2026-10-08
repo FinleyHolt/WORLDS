@@ -20,6 +20,7 @@ from tests.conftest import run_tool
 from worlds.search.protocol import CompilerInput, RobotPose
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.reasoning.interpret import InterpretOutput
+from worlds.sws.graph import attach_mask_cache
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 _TILE = "citynav::birmingham_block_1"
@@ -31,7 +32,9 @@ def _graph() -> ObjectGraph:
         id="buildings_0", class_name="buildings", name="Tall House", tags={"building": "yes"},
         centroid=(25, 25), bbox=(20, 20, 30, 30), cell_count=121, orientation=None,
     )
-    return ObjectGraph(nodes={"buildings_0": node}, edges={}, cell_size_m=2.0)
+    graph = ObjectGraph(nodes={"buildings_0": node}, edges={}, cell_size_m=2.0)
+    attach_mask_cache(graph, (50, 50))
+    return graph
 
 
 def _input(pose_xy: tuple[float, float]) -> CompilerInput:

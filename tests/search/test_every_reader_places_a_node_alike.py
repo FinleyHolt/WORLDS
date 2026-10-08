@@ -19,6 +19,7 @@ from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.inspect_feature import get_feature_context
 from worlds.search.reasoning.tour_synth import _target_xy
 from worlds.perception.geolocate import TileFrame
+from worlds.sws.graph import attach_mask_cache
 from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.spatial import cell_centre_xy
 
@@ -29,6 +30,7 @@ def test_a_fractional_centroid_is_placed_alike_by_every_reader():
     car = map_object("detected_3", (45, 20), cls="car", provenance="detected")
     car.centroid = (45.75, 20.5)
     graph = ObjectGraph(nodes={car.id: car}, edges={}, cell_size_m=CELL)
+    attach_mask_cache(graph, (100, 100))
     want = cell_centre_xy(45.75, 20.5, ORIGIN, CELL)
 
     loop = SearchLoop(SearchLoopConfig(), TileFrame(*ORIGIN, CELL, (100, 100)), ortho_ground_z_m=0.0, tile_name="t::alike",

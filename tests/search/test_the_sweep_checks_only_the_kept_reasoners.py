@@ -15,6 +15,7 @@ import threading
 from tests.wire import map_object
 from worlds.search import compile_turn, examination
 from worlds.search.loop_state import _State
+from worlds.sws.graph import attach_mask_cache
 from worlds.sws.graph.model import ObjectGraph
 
 
@@ -38,6 +39,7 @@ def test_a_rejected_reasoners_objects_and_leaves_are_not_swept():
     graph = ObjectGraph(nodes={n.id: n for n in (
         map_object("buildings_0", (50, 20)), map_object("buildings_1", (50, 50)),
         map_object("buildings_2", (30, 20)))}, edges={}, cell_size_m=2.0)
+    attach_mask_cache(graph, (100, 100))
     state = _State(runtime_graph=graph)
     # Reasoner 1 holds a conversation but its plan was rejected.
     compile_turn.arm_reasoners(state, _compile([0], [_reasoner(0, "buildings_0"), _reasoner(1, "buildings_2")]),

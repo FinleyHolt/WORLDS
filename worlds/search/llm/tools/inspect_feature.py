@@ -82,9 +82,7 @@ def get_feature_context(
 
     result = _identity(ctx, node)
     result["relations"] = relations
-    extent = _mask_extent(graph, node)
-    if extent is not None:
-        result["cells_extent_m"] = extent
+    result["cells_extent_m"] = _mask_extent(graph, node)
     axis = _long_axis(ctx, node)
     result.update(axis)
 
@@ -255,14 +253,11 @@ def _world_xy(ctx: ToolContext, node: Any) -> list[float]:
     return [round(float(x), 2), round(float(y), 2)]
 
 
-def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
+def _mask_extent(graph: ObjectGraph, node: Any) -> list[float]:
     """Long × short extent in metres, derived from the cached mask: the
     principal-axis extents of the mask, which stay tight on thin diagonals.
     """
-    cache = get_mask_cache(graph)
-    if cache is None or node.id not in cache:
-        return None
-    extent = cache.long_short_extent_m(node.id)
+    extent = get_mask_cache(graph).long_short_extent_m(node.id)
     return [
         round(float(extent[0]), 1),
         round(float(extent[1]), 1),

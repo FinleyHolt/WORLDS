@@ -46,12 +46,6 @@ class MaskCache:
         # Per-fid long/short extent; :meth:`replace` evicts.
         self._extent_cache: dict[str, tuple[float, float]] = {}
 
-    def __len__(self) -> int:
-        return len(self.fids)
-
-    def __contains__(self, fid: str) -> bool:
-        return fid in self._fid_to_idx
-
     # ---- public views (slices into the capacity buffers) ------------------
 
     @property
@@ -86,9 +80,7 @@ class MaskCache:
         centroid: tuple[float, float],
         cell_count: int,
     ) -> None:
-        """Append one node's flat cell ids (``r * W + c``); a no-op for a known fid."""
-        if fid in self._fid_to_idx:
-            return
+        """Append one node's flat cell ids (``r * W + c``)."""
         cells = self._check_cells(cells_flat)
         if self._n >= self._capacity:
             self._grow(self._n + 1)
@@ -174,9 +166,6 @@ class MaskCache:
         cached = self._extent_cache.get(fid)
         if cached is not None:
             return cached
-        idx = self._fid_to_idx.get(fid)
-        if idx is None:
-            return (0.0, 0.0)
         cells = self.read_cells(fid)
         if cells.shape[0] <= 1:  # no cell, or one (whose covariance is NaN)
             side = float(self.cell_size_m) * cells.shape[0]
@@ -267,6 +256,10 @@ def attach_mask_cache(
     return cache
 
 
-def get_mask_cache(graph: ObjectGraph) -> MaskCache | None:
-    """Read the stashed mask cache, or ``None`` if none was attached."""
-    return graph.__dict__.get("_mask_cache")
+def get_mask_cache(graph: ObjectGraph) -> MaskCache:
+    """The graph's mask cache, which ``build_object_graph`` attaches to
+    every block's graph (:func:`attach_mask_cache`)."""
+    cache = graph.__dict__.get("_mask_cache")
+    if cache is None:
+        raise RuntimeError("the graph has no mask cache attached (attach_mask_cache)")
+    return cache

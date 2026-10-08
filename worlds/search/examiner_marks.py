@@ -111,13 +111,7 @@ def footprint_mark(
     is_map_feature = node.provenance == "prebaked"
     if not is_map_feature and target_fid in segmented:
         return None
-    cache = get_mask_cache(graph)
-    if cache is None:
-        return None
-    try:
-        cells = cache.read_cells(target_fid)
-    except KeyError:
-        return None
+    cells = get_mask_cache(graph).read_cells(target_fid)
     region = footprint_region(
         cells, tile_origin_xy, cell_size_m, corners, tuple(np.asarray(frame).shape[:2])
     )

@@ -71,15 +71,6 @@ def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px:
 # ---------------------------------------------------------------------------
 
 
-def _mask_cache(graph: ObjectGraph) -> MaskCache:
-    """The graph's mask cache, which ``build_object_graph`` attaches to
-    every block's graph (``attach_mask_cache``)."""
-    cache = get_mask_cache(graph)
-    if cache is None:
-        raise RuntimeError("the graph has no mask cache attached (attach_mask_cache)")
-    return cache
-
-
 def _next_detected_id(graph: ObjectGraph) -> str:
     """The next ``detected_<idx>`` id, from a counter cached on the graph."""
     counter = graph.__dict__.get("_next_detected_idx")
@@ -125,7 +116,7 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
     so one frame is one view of a node.
     """
     graph.invalidate_proximity_index()
-    cache = _mask_cache(graph)
+    cache = get_mask_cache(graph)
     matched = match_detection(graph, node)
     if matched is not None:
         if matched not in frame_nodes:
@@ -296,7 +287,7 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
 
     Returns, in input order, the node each record landed on.
     """
-    cache = _mask_cache(graph)
+    cache = get_mask_cache(graph)
     for r in replaces:
         _check_replace(r, cache)
     graph.invalidate_proximity_index()
