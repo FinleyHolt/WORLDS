@@ -84,10 +84,10 @@ def serve(harness: FlightHarness, inp, out) -> int:
             continue
         try:
             req = json.loads(line)
-        except ValueError:
+            cmd = req.get("cmd")
+        except (ValueError, AttributeError):
             emit({"event": "error", "detail": "not a JSON object"})
             continue
-        cmd = req.get("cmd")
         try:
             if cmd == "catalog":
                 emit({"event": "catalog", "missions": harness.catalog})
