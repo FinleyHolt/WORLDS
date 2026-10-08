@@ -88,12 +88,11 @@ class Boresight:
         )
 
 
-def _ground_corners(w: int, h: int, fx: float, fy: float, b: Boresight, *, xy: tuple[float, float],
-                    agl_m: float, heading_deg: float, roll_deg: float, pitch_deg: float) -> list[tuple[float, float]]:
-    """Where a pinhole frame's corner pixel centres ``[TL, TR, BR, BL]`` meet
-    flat ground ``agl_m`` below the camera. Camera +x right, +y down, +z out;
-    body +x forward, +y left, +z up; the airframe's tilt (``pitch_deg``
-    positive nose down) left of the mount; heading clockwise from north."""
+def camera_to_enu(b: Boresight, *, heading_deg: float, roll_deg: float, pitch_deg: float) -> np.ndarray:
+    """The rotation from the camera (+x right, +y down, +z out) to east,
+    north, up: the solved mount, then the airframe's tilt (body +x forward,
+    +y left, +z up; ``pitch_deg`` positive nose down), then the heading,
+    clockwise from north."""
     pr, mr = math.radians(b.mount_pitch_deg), math.radians(b.mount_roll_deg)
     cp, sp = math.cos(pr), math.sin(pr)
     mount = np.array([[1.0, 0.0, 0.0], [0.0, math.cos(mr), -math.sin(mr)], [0.0, math.sin(mr), math.cos(mr)]]) @ \
@@ -101,14 +100,22 @@ def _ground_corners(w: int, h: int, fx: float, fy: float, b: Boresight, *, xy: t
     r, p = math.radians(roll_deg), math.radians(pitch_deg)
     tilt = np.array([[1.0, 0.0, 0.0], [0.0, math.cos(r), -math.sin(r)], [0.0, math.sin(r), math.cos(r)]]) @ \
         np.array([[math.cos(p), 0.0, math.sin(p)], [0.0, 1.0, 0.0], [-math.sin(p), 0.0, math.cos(p)]])
-    yaw = math.radians(heading_deg)
+    y = math.radians(heading_deg)
+    heading = np.array([[math.sin(y), -math.cos(y), 0.0], [math.cos(y), math.sin(y), 0.0], [0.0, 0.0, 1.0]])
+    return heading @ tilt @ mount
+
+
+def ground_corners(w: int, h: int, fx: float, fy: float, b: Boresight, *, xy: tuple[float, float],
+                   agl_m: float, heading_deg: float, roll_deg: float, pitch_deg: float) -> list[tuple[float, float]]:
+    """Where a pinhole frame's corner pixel centres ``[TL, TR, BR, BL]`` meet
+    flat ground ``agl_m`` below the camera, through :func:`camera_to_enu`."""
+    rot = camera_to_enu(b, heading_deg=heading_deg, roll_deg=roll_deg, pitch_deg=pitch_deg)
     out = []
     for u, v in ((0.5, 0.5), (w - 0.5, 0.5), (w - 0.5, h - 0.5), (0.5, h - 0.5)):
-        fwd, left, up = tilt @ mount @ np.array([(u - w / 2) / fx, (v - h / 2) / fy, 1.0])
+        east, north, up = rot @ np.array([(u - w / 2) / fx, (v - h / 2) / fy, 1.0])
         if up >= 0.0:
             raise ValueError("a frame corner looks at or above the horizon; no ground under it")
         t = agl_m / -up
-        east, north = math.sin(yaw) * fwd - math.cos(yaw) * left, math.cos(yaw) * fwd + math.sin(yaw) * left
         out.append((xy[0] + t * east, xy[1] + t * north))
     return out
 
@@ -139,8 +146,8 @@ def posed_frame(rgb: np.ndarray, *, x: float, y: float, msl: float, ground_z: fl
         th = math.radians(bearing)
         roll, pitch = math.cos(th) * roll + math.sin(th) * pitch, -math.sin(th) * roll + math.cos(th) * pitch
         bearing, (h, w) = 0.0, (h2, w2)
-    corners = _ground_corners(w, h, fx, fy, b, xy=xy, agl_m=float(msl) - float(ground_z),
-                              heading_deg=bearing, roll_deg=roll, pitch_deg=pitch)
+    corners = ground_corners(w, h, fx, fy, b, xy=xy, agl_m=float(msl) - float(ground_z),
+                             heading_deg=bearing, roll_deg=roll, pitch_deg=pitch)
     return np.ascontiguousarray(rgb), {"x": xy[0], "y": xy[1], "z": float(msl), "heading_deg": 0.0}, corners
 
 
