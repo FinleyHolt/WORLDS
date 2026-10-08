@@ -84,3 +84,13 @@ def test_a_frame_the_map_does_not_hold_is_not_registered(ortho):
 def test_a_frame_reaching_off_the_map_is_not_registered(ortho):
     got = ortho.register(_frame(ortho, TRUE_XY), CAMERA, xy=(5.0, 5.0), agl_m=AGL, **ATTITUDE)
     assert got == {"applied": False, "why": "the frame reaches off the map"}
+
+
+def test_a_featureless_map_is_not_registered(ortho):
+    """Where the map holds no structure, the correlation has no peak: the
+    frame is refused as one that does not register."""
+    blank = MapOrtho.__new__(MapOrtho)
+    blank.__dict__.update(ortho.__dict__, rgb=np.full((1200, 1600, 3), 128, np.uint8))
+    got = blank.register(_frame(ortho, TRUE_XY), CAMERA, xy=TRUE_XY, agl_m=AGL, **ATTITUDE)
+    assert got == {"applied": False, "response": 0.0,
+                   "why": f"the frame does not register: response 0.00 under {RESPONSE_MIN}"}

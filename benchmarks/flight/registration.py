@@ -85,9 +85,7 @@ class MapOrtho:
         o = pixel(0.0, 0.0)
         de, dn = -np.linalg.solve(np.column_stack([pixel(1.0, 0.0) - o, pixel(0.0, 1.0) - o]), [du, dv])
         record = {"applied": False, "response": round(response, 4)}
-        if not (math.isfinite(de) and math.isfinite(dn)):
-            record["why"] = "the frame's offset put the camera nowhere"
-        elif response < RESPONSE_MIN:
+        if response < RESPONSE_MIN:
             record["why"] = f"the frame does not register: response {response:.2f} under {RESPONSE_MIN}"
         else:
             record.update(applied=True, shift_e_m=float(de), shift_n_m=float(dn))
@@ -133,7 +131,8 @@ def joint_ncc(window: np.ndarray, template: np.ndarray) -> np.ndarray | None:
 def offset(frame_rgb: np.ndarray, view_rgb: np.ndarray) -> tuple[float, float, float]:
     """``(du, dv, response)``: the frame's content sits ``(du, dv)`` frame
     pixels from where the view (at ``1/DOWN`` of the frame's size) puts it,
-    and the correlation's peak."""
+    and the correlation's peak; a view with no structure has none, and
+    reads ``(0, 0, 0)``."""
     a = structure(cv2.cvtColor(view_rgb, cv2.COLOR_RGB2GRAY), 1)
     b = structure(cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY), DOWN)
     _c, h, w = a.shape
@@ -141,6 +140,6 @@ def offset(frame_rgb: np.ndarray, view_rgb: np.ndarray) -> tuple[float, float, f
     y0, x0 = (h - th) // 2, (w - tw) // 2
     score = joint_ncc(b, a[:, y0:y0 + th, x0:x0 + tw])
     if score is None:
-        return float("nan"), float("nan"), 0.0
+        return 0.0, 0.0, 0.0
     _lo, peak, _at_lo, at = cv2.minMaxLoc(score)
     return float(at[0] - x0) * DOWN, float(at[1] - y0) * DOWN, float(peak)
