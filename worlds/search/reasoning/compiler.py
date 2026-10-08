@@ -159,8 +159,8 @@ def run_ground_and_ask(
     ``delta_intel`` (a follow-on operator report) continues the live
     Reasoner's conversation from a prior compile.
 
-    The record carries the plan's receipt, observations and question forest,
-    plus the live Reasoner and its Interpret plan under underscore keys the
+    The record carries the plan's receipt, observations, question forest
+    and Interpret plan, plus the live Reasoner under an underscore key the
     workdir writer drops (the search loop arms the stops from them). A
     dropped Reasoner's record has ``dropped`` / ``dropped_reason`` and no
     observations.
@@ -198,7 +198,7 @@ def run_ground_and_ask(
     finalized["tour_plan_observations"] = observations
     finalized["questions"] = list(questions)
     finalized["_persistent_reasoner"] = reasoner
-    finalized["_interpret_plan"] = dict(interpreted.plan)
+    finalized["interpret_plan"] = dict(interpreted.plan)
     if dropped is None:
         return finalized, None
     finalized["dropped"] = True
