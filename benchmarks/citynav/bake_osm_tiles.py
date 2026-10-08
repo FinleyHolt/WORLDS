@@ -108,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
 
     src = Path(args.src)
     out = Path(args.out)
+    if out.resolve() == src.resolve():
+        log.error("--out is --src (%s): the bake would overwrite the prior", src)
+        return 1
     blocks = sorted(p.name[: -len("_features.json")] for p in src.glob("*_features.json"))
     if not blocks:
         log.error("no *_features.json under --src %s: no prior to bake", src)
