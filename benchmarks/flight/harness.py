@@ -144,12 +144,12 @@ class _Mission:
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
-    resumed: bool = False
 
     @property
     def toured(self) -> bool:
-        """A compile produced a tour, or one was restored."""
-        return self.turns > 0 or self.resumed
+        """The mission has a tour: a compile produced stops, or a restored
+        turn carried them."""
+        return bool(self.feature_tour.viewpoints)
 
 
 def unloadable_block_line(exc: BlockAssetError) -> str:
@@ -264,7 +264,6 @@ class FlightHarness:
         src = Path(src_workdir)
         self._open_mission(**kw)
         m = self._open()
-        m.resumed = True
         try:
             summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
             # The tour is the restored turn's own.

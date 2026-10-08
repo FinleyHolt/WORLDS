@@ -126,17 +126,30 @@ def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, 
     assert h.end("abort")["metrics"]["steps_taken"] == 0
 
 
-def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abort(tmp_path, monkeypatch, stub_block):
-    """No compile produced a tour, so nothing flew: as the bench's
-    ``preflight_abort_rec``, no Judge runs and every success key is 0, even
-    for a launch within the ring."""
+@pytest.mark.parametrize("opened_by", ["start", "resume"])
+def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abort(
+        opened_by, tmp_path, monkeypatch, stub_block):
+    """No compile produced a tour, and a restored turn with no stop is no
+    tour either, so nothing flew: as the bench's ``preflight_abort_rec``, no
+    Judge runs and every success key is 0, even for a launch within the
+    ring."""
+    from tests.search.test_resume_from_workdir import INSTRUCTION, _plan, _write_turn
+
     stub_block()
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
     judged: list[int] = []
     monkeypatch.setattr(harness, "judge_after_replay", lambda **kw: judged.append(1))
-    h = _bare_harness(tmp_path)
-    assert h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
-                   episode_id="m::1#0", target_xy=(15.0, 20.0)).stops == []
+    h = _bare_harness(tmp_path / "out")
+    kw = dict(instruction=INSTRUCTION, map_name="birmingham_block_1", start_xy=(10.0, 20.0),
+              episode_id="m::1#0", target_xy=(15.0, 20.0))
+    if opened_by == "start":
+        tour = h.start(**kw)
+    else:
+        src = tmp_path / "src"
+        _write_turn(src, 0, {0: _plan([("red SUV", "target"), ("car", "anchor")])})
+        h.compiler = SimpleNamespace(workdir=None, vllm_url="u", api_key="", model="m", sensor_description="")
+        tour = h.resume(src, **kw)
+    assert tour.stops == []
     m = h.end("no_tour")["metrics"]
     assert judged == []
     assert (m["SR"], m["OSR"], m["spl_pos"], m["steps_taken"]) == (0, 0, 0.0, 0)
