@@ -1,10 +1,10 @@
 """A recorded frame registered on the map's imagery, as the station registered each frame it served.
 
 The station's corrector rendered the map's ortho at the frame's posed
-camera (the expected view, at a quarter of the frame's pixels), read the
-edge structure of both (the gradient normalised against its median as a
-noise floor, squared into its structure tensor), and correlated the centre
-half of the render across the whole frame. The peak is how far the frame's
+camera (the expected view, at a quarter of the frame's width and height),
+read the edge structure of both (the gradient normalised against its
+median as a noise floor, squared into its structure tensor), and
+correlated the centre half of the render across the whole frame. The peak is how far the frame's
 content sits from where the chain put it; through the projector's
 Jacobian at the point under the camera it is the ground shift to add to
 the camera's position. A peak under :data:`RESPONSE_MIN` is a frame the map
@@ -28,7 +28,7 @@ from benchmarks.flight.recording import Boresight, block_meta, camera_to_enu, gr
 
 #: A correlation peak under this is refused: the frame met structure the map does not hold.
 RESPONSE_MIN = 0.4
-#: The frame and the expected view are read at this fraction of the frame's pixels.
+#: The frame and the expected view are read at 1/DOWN of the frame's width and height.
 DOWN = 4
 #: The part of the expected view, about its centre, that is searched for across the frame.
 TEMPLATE_FRACTION = 0.5
