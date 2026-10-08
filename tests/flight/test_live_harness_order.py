@@ -16,9 +16,12 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import httpx
 import numpy as np
+import pytest
 
 import benchmarks.flight.harness as H
+from benchmarks.citynav.run.adjudicate import COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
 from benchmarks.flight.harness import FlightHarness, _Mission
 from worlds.search.adjudication import write_judge_decision
 from worlds.search.commit_decision import commit_decision_path
@@ -96,6 +99,7 @@ class StubEngine:
 
 def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))  # as _open_mission sets it
     graph = SimpleNamespace(nodes={"parking_3": SimpleNamespace(name="the lot", class_name="parking", provenance="prebaked")})
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
@@ -177,7 +181,7 @@ def test_an_aborted_mission_with_no_commit_writes_no_decision(tmp_path, monkeypa
 def test_the_commit_leg_is_scored_with_the_track(tmp_path, monkeypatch):
     # The only pose within the ring is the end pose: OSR reads it, and SPL
     # pays for the leg flown to it.
-    h, _engine = _harness(tmp_path, monkeypatch, [])
+    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
     h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
     row = h.end("commit", {"x": 31, "y": 41})
     m = row["metrics"]
@@ -185,3 +189,29 @@ def test_the_commit_leg_is_scored_with_the_track(tmp_path, monkeypatch):
     assert m["SR"] == 1 and m["OSR"] == 1
     flown = np.hypot(10, 20) + np.hypot(21, 21)
     assert m["spl_pos"] == round(np.hypot(31, 41) / flown, 4)
+
+
+def test_a_fault_in_the_forced_judge_closes_the_mission_and_raises(tmp_path, monkeypatch):
+    # As the bench's post-replay Judge: a defect is raised, with no row; a
+    # transport loss lands the row and says so in its commit path.
+    landed: list[dict] = []
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: landed.append(rec) or rec)
+
+    def defect(**kw):
+        raise KeyError("a defect in the Judge")
+
+    engine.judge_tour_end = defect
+    with pytest.raises(KeyError):
+        h.end("no_commit")
+    assert h.mission is None and landed == []
+
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: landed.append(rec) or rec)
+
+    def lost(**kw):
+        raise httpx.ConnectError("connection refused")
+
+    engine.judge_tour_end = lost
+    row = h.end("no_commit")
+    assert h.mission is None and row["commit_path"] == COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT

@@ -42,6 +42,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import rgbd_dir, split_path, tiles_dir
 from benchmarks.citynav.run import record
+from benchmarks.citynav.run.adjudicate import judge_after_replay
 from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
 from benchmarks.citynav.run.episode_setup import (
@@ -358,23 +359,29 @@ class FlightHarness:
         """Close the mission and land its row. ``pose`` is where the vehicle
         ended, the row's ``final_pos_xy``: it closes the track and is no
         stop. A mission ended with no commit runs the Judge's forced schema
-        first, as the bench does, unless ``reason`` is ``"abort"``.
+        first, as the bench does (``judge_after_replay``), unless ``reason``
+        is ``"abort"``: a transport loss there lands the row with nothing
+        committed, and any other fault closes the mission and raises.
         """
         m = self._open()
         sl = m.search_loop
         if pose:
             self._set_pose(pose)
         snap = sl.snapshot()
-        if snap.confirmed_target_xy is None and reason != "abort":
-            sl.spend_judge_extensions()
+        lost_judge_path = None
+        if reason != "abort":
+            m.state.belief_snapshot = snap
             try:
-                sl.judge_tour_end(operator_intel="", workdir=str(m.workdir))
-            except Exception:  # the row still lands, with no commit
-                log.exception("forced judge_tour_end raised")
-            snap = sl.snapshot()
+                lost_judge_path = judge_after_replay(search_loop=sl, state=m.state)
+            except BaseException:
+                self._close()
+                raise
+            snap = m.state.belief_snapshot
             if snap.confirmed_target_xy is not None and m.commit is None:
                 self._note_commit(snap)
         rec = self._row(snap, reason)
+        if lost_judge_path is not None:
+            rec["commit_path"] = lost_judge_path
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)
         self._say("ended", f"{reason}: commit={landed.get('commit_fid')} via {landed.get('commit_path')}")
         self._close()
