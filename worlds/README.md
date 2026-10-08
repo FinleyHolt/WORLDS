@@ -449,9 +449,10 @@ policy seam of §7 is untouched.
 | The Roble twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` (`tiles/roble` → `tiles/roble_v1`), `configs/stanford.yaml` |
 
 What differs from the bench, on purpose: the vehicle perceives and grades
-one stop at a time, the segmenter's concept union grows with each compile
-instead of freezing after the first, and a revised instruction recompiles
-from the vehicle's pose and replaces the tour. Rows land through
+one stop at a time, and a revised instruction recompiles from the vehicle's
+pose and replaces the tour, continuing the live Reasoners under the
+mission's concept union (a recompile with no Reasoner armed adds its union
+to the segmenter's concepts). Rows land through
 `record.write_attempt` under one `run_manifest.json` per out root, so
 `run_report` reads a flight root the way it reads a bench run, with one
 difference that follows from the manifest: it selects every mission of the

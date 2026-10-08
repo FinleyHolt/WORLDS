@@ -385,9 +385,10 @@ The flight is the CityNav harness's engine driven one stop at a time: the
 same config loader, block graph, segmenter client, compiler, Examiner,
 Reasoners and Judge, and rows scored and landed as a bench episode's, so
 `run_report` reads a flight root. `configs/stanford.yaml` is an override of
-the control. Three things differ on purpose: the vehicle perceives and grades
-one stop at a time, the concept union grows with each compile, and a
-revision replaces the tour ([`worlds/README.md`
+the control. Two things differ on purpose: the vehicle perceives and grades
+one stop at a time, and a revision replaces the tour, its compile
+continuing the live Reasoners under the mission's concept union, a
+recompile with no Reasoner armed adding its union to the segmenter's ([`worlds/README.md`
 §8](worlds/README.md#8-the-same-method-flown-by-a-vehicle)).
 
 With the CityNav setup above (the bake, the rasters, the split and both
