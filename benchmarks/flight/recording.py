@@ -1,4 +1,4 @@
-"""A recorded sortie's camera frames, each posed as the station posed it.
+"""A recorded sortie's camera frames, each posed through the sortie's calibration.
 
 The aircraft's recorder writes one ``sensors.mcap`` per sortie: the camera's
 JPEGs (``/camera/image_raw/compressed``, ROS 2 ``CompressedImage``), the
@@ -12,10 +12,11 @@ Roble bake's datum).
 
 :func:`posed_frame` is the station's chain for one frame, through the
 sortie's calibration (:class:`Boresight`, the solve's ``boresight.json``):
-the camera at the fix plus the solved GNSS bias; the frame turned north-up;
-its ground corners where the turned canvas's corner pixels meet flat ground
-at the block's floor, under the solved mount angles and the airframe's roll
-and pitch. The harness projects by those corners. The twin's ``--recording``
+the camera at the fix plus the solved GNSS bias, and the frame's ground
+corners where its corner pixels meet flat ground at the block's floor,
+under the solved mount angles, the airframe's roll and pitch and the
+heading. The harness rectifies the frame north-up by the perspective those
+corners give (:func:`~worlds.perception.frame_observation.live_observation`). The twin's ``--recording``
 serves the frame that looked nearest each stop (its image centre met the
 ground there, the station's ring rule asking where a frame looked, not
 where its camera was), registered first on the map's ortho
@@ -42,7 +43,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import cv2
 import numpy as np
 
 from benchmarks.citynav.paths import tile_stem
@@ -136,32 +136,20 @@ def ground_corners(w: int, h: int, fx: float, fy: float, b: Boresight, *, xy: tu
 def posed_frame(rgb: np.ndarray, *, x: float, y: float, msl: float, ground_z: float, heading_deg: float,
                 roll_deg: float, pitch_deg: float, boresight: Boresight,
                 ) -> tuple[np.ndarray, dict[str, float], list[tuple[float, float]]]:
-    """One frame as the station hands it to the harness: the pixels turned
-    north-up (clockwise by the camera's bearing, on a canvas grown to hold
-    them), the camera's pose (the fix plus the GNSS bias, at heading 0),
-    and the turned canvas's ground corners. ``roll_deg`` and ``pitch_deg``
-    are the receiver's (right wing down and nose up positive)."""
+    """One frame as the harness takes it: the pixels as the camera took
+    them, the camera's pose (the fix plus the GNSS bias, at the camera's
+    bearing), and where the frame's corner pixels meet the ground through
+    the calibrated chain. ``roll_deg`` and ``pitch_deg`` are the receiver's
+    (right wing down and nose up positive)."""
     b = boresight
     xy = (x + b.gnss_bias_e_m, y + b.gnss_bias_n_m)
     h, w = rgb.shape[:2]
     fx = w / (2.0 * math.tan(math.radians(b.hfov_deg) / 2.0))
     fy = h / (2.0 * math.tan(math.radians(b.vfov_deg) / 2.0))
-    roll, pitch, bearing = float(roll_deg), -float(pitch_deg), float(heading_deg) + b.world_yaw_deg
-    if abs(float(heading_deg)) % 360.0 > 1e-9:
-        m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), -bearing, 1.0)
-        turned = (m[:, :2] @ np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float64).T).T + m[:, 2]
-        w2 = int(math.ceil(turned[:, 0].max() - turned[:, 0].min()))
-        h2 = int(math.ceil(turned[:, 1].max() - turned[:, 1].min()))
-        m[0, 2] += w2 / 2.0 - w / 2.0
-        m[1, 2] += h2 / 2.0 - h / 2.0
-        rgb = cv2.warpAffine(rgb, m, (w2, h2), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
-                             borderValue=(0, 0, 0))
-        th = math.radians(bearing)
-        roll, pitch = math.cos(th) * roll + math.sin(th) * pitch, -math.sin(th) * roll + math.cos(th) * pitch
-        bearing, (h, w) = 0.0, (h2, w2)
+    bearing = (float(heading_deg) + b.world_yaw_deg) % 360.0
     corners = ground_corners(w, h, fx, fy, b, xy=xy, agl_m=float(msl) - float(ground_z),
-                             heading_deg=bearing, roll_deg=roll, pitch_deg=pitch)
-    return np.ascontiguousarray(rgb), {"x": xy[0], "y": xy[1], "z": float(msl), "heading_deg": 0.0}, corners
+                             heading_deg=bearing, roll_deg=float(roll_deg), pitch_deg=-float(pitch_deg))
+    return np.ascontiguousarray(rgb), {"x": xy[0], "y": xy[1], "z": float(msl), "heading_deg": bearing}, corners
 
 
 def _nearest(times: list[int], t: int) -> int:

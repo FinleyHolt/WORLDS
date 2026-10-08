@@ -18,10 +18,9 @@ read them.
 
 ``--recording sensors.mcap`` observes with a recorded sortie's frames
 instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
-frame whose image centre met the ground nearest it, posed as the station
-posed a frame: through the
-sortie's ``--boresight`` file (north-up, the GNSS bias on the fix, the
-ground corners under the solved mount and the airframe's attitude) and
+frame whose image centre met the ground nearest it, posed through the
+sortie's ``--boresight`` file (the GNSS bias on the fix, the ground corners
+under the solved mount and the airframe's attitude) and
 registered on the map's ``--ortho`` (:mod:`benchmarks.flight.registration`),
 through the same
 :meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls; each
