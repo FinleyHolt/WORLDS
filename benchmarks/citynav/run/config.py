@@ -118,6 +118,14 @@ def _fraction(raw: str) -> float:
     return value
 
 
+def _overlap(raw: str) -> float:
+    """A number in [0, 1): at 1 the SAHI tiler steps one pixel per tile."""
+    value = _fraction(raw)
+    if value == 1:
+        raise ValueError("must be a number in [0, 1)")
+    return value
+
+
 def _integer(floor: int | None = None):
     """An integer, at least ``floor`` when one is named."""
     words = "must be an integer" if floor is None else f"must be an integer >= {floor}"
@@ -305,7 +313,8 @@ def load_config(path: str | Path) -> RunConfig:
     env-read knobs exported. Refuses an unknown or missing key
     (:func:`_key_problem`); the policy, the replay budget, the success
     radius, the altitudes, the model-input side, the stop-round deadline and
-    the ``sam`` values out of their readers' range; and an arm flag's
+    the ``sam`` values out of their readers' range or written as a string, a
+    bool, or a fraction where an integer is read; and an arm flag's
     effective value (shell overrides included) its reader would refuse."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
@@ -329,12 +338,16 @@ def load_config(path: str | Path) -> RunConfig:
         ("success_radius_m", cfg.success_radius_m, _positive),
         ("altitude_m", cfg.altitude_m, _positive),
         ("altitude_cap_m", cfg.altitude_cap_m, _positive),
-        *[(f"sam.{k}", cfg.sam[k], _fraction) for k in ("score_threshold", "sahi_overlap", "sahi_nms_iou")],
+        ("sam.score_threshold", cfg.sam["score_threshold"], _fraction),
+        ("sam.sahi_overlap", cfg.sam["sahi_overlap"], _overlap),
+        ("sam.sahi_nms_iou", cfg.sam["sahi_nms_iou"], _fraction),
         ("sam.min_area_px", cfg.sam["min_area_px"], _integer(0)),
         ("sam.max_per_step", cfg.sam["max_per_step"], _integer(1)),
     ]:
         try:
-            parse(value)
+            if isinstance(value, (str, bool)) or parse(value) != value:
+                raise ValueError("must be a number in the config, not a string, a bool, "
+                                 "or a fraction where an integer is read")
         except (TypeError, ValueError) as exc:
             raise RuntimeError(f"{p}: {key}={value!r}: {exc}") from None
     _export_yaml_env(data)

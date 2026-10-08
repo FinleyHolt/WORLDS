@@ -26,7 +26,12 @@ def _write(tmp_path, key, value):
     ("altitude_m", "x"), ("altitude_cap_m", -5),
     ("sam.score_threshold", "x"), ("sam.score_threshold", -1), ("sam.score_threshold", 1.5),
     ("sam.min_area_px", -1), ("sam.min_area_px", "x"), ("sam.max_per_step", 0),
-    ("sam.sahi_overlap", 2.0), ("sam.sahi_nms_iou", "x"),
+    ("sam.sahi_overlap", 2.0), ("sam.sahi_overlap", 1.0), ("sam.sahi_nms_iou", "x"),
+    ("max_steps", 2.7), ("max_steps", True), ("max_steps", "200"),
+    ("success_radius_m", "20"), ("success_radius_m", True), ("altitude_m", "120"),
+    ("altitude_cap_m", "200"), ("stop_round_deadline_s", "900"),
+    ("sam.min_area_px", "32"), ("sam.min_area_px", 32.5), ("sam.max_per_step", "1024"),
+    ("sam.score_threshold", "0.3"), ("sam.sahi_nms_iou", False),
 ])
 def test_a_value_its_reader_would_refuse_is_named(tmp_path, key, value):
     path = _write(tmp_path, key, value)
@@ -47,3 +52,8 @@ def test_a_block_that_is_not_a_mapping_is_named(tmp_path, block, value):
 def test_the_shipped_values_load():
     cfg = run_config.load_config(str(REPO_ROOT / "configs" / "citynav.yaml"))
     assert (cfg.max_steps, cfg.success_radius_m, cfg.sam["score_threshold"]) == (200, 20.0, 0.3)
+
+
+@pytest.mark.parametrize("path", sorted((REPO_ROOT / "configs").rglob("*.yaml")), ids=lambda p: p.name)
+def test_every_shipped_config_loads(path):
+    run_config.load_config(str(path))
