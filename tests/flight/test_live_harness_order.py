@@ -115,6 +115,7 @@ def _harness(tmp_path, monkeypatch, decisions):
         graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs: []),
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), ground_z=16.74, cruise_z=86.0,
         feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0)), TourViewpoint("stop_001", (30.0, 40.0), 86.0, 45.0)]),
+        turns=1,  # the compile that produced the tour
     )
     fake_obs = SimpleNamespace(rgb=np.zeros((4, 4, 3), np.uint8), ortho_view_corners_xy=((0, 1), (1, 1), (1, 0), (0, 0)))
     monkeypatch.setattr(H, "crop_observation", lambda *a, **k: fake_obs)

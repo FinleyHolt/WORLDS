@@ -51,7 +51,7 @@ from benchmarks.citynav.run.episode_setup import (
     sensor_description,
     start_engine,
 )
-from benchmarks.citynav.run.finish import score_row
+from benchmarks.citynav.run.finish import preflight_abort_rec, score_row
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.search.llm.compactor import refuse_budgets_past
@@ -144,6 +144,12 @@ class _Mission:
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
+    resumed: bool = False
+
+    @property
+    def toured(self) -> bool:
+        """A compile produced a tour, or one was restored."""
+        return self.turns > 0 or self.resumed
 
 
 def unloadable_block_line(exc: BlockAssetError) -> str:
@@ -237,7 +243,8 @@ class FlightHarness:
         """Open a mission at the launch pose and compile the instruction.
 
         Returns the tour to fly; an empty one means no Reasoner grounded a
-        stop, and :meth:`end` lands the row. A compile that raises closes
+        stop, and :meth:`end` lands the row (a revision may still compile
+        one). A compile that raises closes
         the mission, and no row lands.
         """
         self._open_mission(**kw)
@@ -257,6 +264,7 @@ class FlightHarness:
         src = Path(src_workdir)
         self._open_mission(**kw)
         m = self._open()
+        m.resumed = True
         try:
             summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
             # The tour is the restored turn's own.
@@ -362,7 +370,9 @@ class FlightHarness:
         stop. A mission ended with no commit runs the Judge's forced schema
         first, as the bench does (``judge_after_replay``), unless ``reason``
         is ``"abort"``: a transport loss there lands the row with nothing
-        committed, and any other fault closes the mission and raises.
+        committed, and any other fault closes the mission and raises. A
+        mission no compile gave a tour runs no Judge: its row is the bench's
+        pre-flight abort.
         """
         m = self._open()
         sl = m.search_loop
@@ -370,7 +380,7 @@ class FlightHarness:
             self._set_pose(pose)
         snap = sl.snapshot()
         lost_judge_path = None
-        if reason != "abort":
+        if reason != "abort" and m.toured:
             m.state.belief_snapshot = snap
             try:
                 lost_judge_path = judge_after_replay(search_loop=sl, state=m.state)
@@ -517,8 +527,9 @@ class FlightHarness:
     def _row(self, snap, reason: str) -> dict:
         """The mission's row: scored like a bench episode's
         (``finish.score_row``) when the mission names a target, on the track
-        the vehicle flew; the stops it observed, how often the instruction
-        compiled, and how the mission ended beside it."""
+        the vehicle flew, or as its pre-flight abort (``preflight_abort_rec``)
+        when no tour was compiled or restored; the stops it observed, how
+        often the instruction compiled, and how the mission ended beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
         visits = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
@@ -528,10 +539,13 @@ class FlightHarness:
         track = visits if visits[-1] == final_xy else [*visits, final_xy]
         committed = snap.confirmed_target_xy
         pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
-        if m.target_xy is not None:
+        episode = SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy,
+                                  start_xy=visits[0])
+        if m.target_xy is not None and not m.toured:
+            rec = preflight_abort_rec(cfg=self.cfg, episode=episode, reasoners_lost_to_transport=0)
+        elif m.target_xy is not None:
             rec = score_row(
-                cfg=self.cfg,
-                episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
+                cfg=self.cfg, episode=episode,
                 track=track, pred_xy=pred_xy, steps_taken=steps,
                 detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
             )
