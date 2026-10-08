@@ -30,10 +30,7 @@
         482.2,
         3.0
       ]
-    ],
-    "flight": 2,
-    "capability": "unnamed object grounded through one named building",
-    "target_name": "the lot west of Norcliffe"
+    ]
   },
   {
     "area": "roble",
@@ -66,10 +63,7 @@
         638.0,
         2.0
       ]
-    ],
-    "flight": 3,
-    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
-    "target_name": "Avery Recreation Pool"
+    ]
   },
   {
     "area": "roble",
@@ -102,9 +96,6 @@
         785.0,
         62.0
       ]
-    ],
-    "flight": 4,
-    "capability": "out-of-prior goal committed as a runtime node",
-    "target_name": "the red SUV on the garage roof"
+    ]
   }
 ]

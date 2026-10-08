@@ -603,9 +603,6 @@ def load_catalog(split: str) -> list[dict[str, Any]]:
                 "map": ep.map_name,
                 "start_xy": list(ep.start_xy),
                 "target_xy": list(ep.target_xy),
-                "target_name": row.get("target_name"),
-                "flight": row.get("flight"),
-                "capability": row.get("capability"),
             }
         )
     return out
