@@ -402,8 +402,8 @@ python -m benchmarks.flight.twin --config configs/citynav.yaml --set test_unseen
 
 The paper's three missions (`benchmarks/stanford/paper_flights.json`, the
 `stanford_paper` set) fly over the Roble Field district, whose OSM prior
-(`tiles/roble`, baked by `scripts/bake_stanford.sh`) and ortho are not
-distributed. Replaying the sortie needs that prior and ortho (a north-up
+(`tiles/roble`, which `scripts/bake_stanford.sh` bakes into
+`tiles/roble_v1`) and ortho are not distributed. Replaying the sortie needs that prior and ortho (a north-up
 PNG over the bake's bounds, which the frames are registered on), the
 sortie's recording (`sensors.mcap`), calibration (`boresight.json`) and
 missions file, which are not distributed either, and the `flight` extra's
