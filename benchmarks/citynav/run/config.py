@@ -79,6 +79,9 @@ _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
     "ground_and_ask_deadline_s": "SEARCH_GROUND_AND_ASK_DEADLINE_S",
 }
 
+#: ``SamDetectClient``'s knobs, the ``sam`` block's keys.
+_SAM_KEYS = ("score_threshold", "min_area_px", "max_per_step", "sahi_overlap", "sahi_nms_iou")
+
 
 # Top-level YAML knobs whose consumers read env vars (the compiler and
 # ``SearchLoopConfig.from_env``), mapped to those env names.
@@ -196,10 +199,10 @@ POLICIES: dict[str, str | None] = {
 
 def _key_problem(data: dict, p: Path) -> str | None:
     """Why the config at ``p`` is refused (a key nothing reads, at the top
-    level or in the ``compact`` and ``ensemble`` blocks, or a key the chain
-    does not supply), or ``None``."""
+    level or in the ``compact``, ``ensemble`` and ``sam`` blocks, or a key
+    the chain does not supply), or ``None``."""
     fields = [f.name for f in dataclasses.fields(RunConfig)]
-    blocks = (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV))
+    blocks = (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV), ("sam", _SAM_KEYS))
     unknown = set(data) - set(fields)
     if unknown:
         return (f"{p}: unknown config key(s) {sorted(unknown)}; RunConfig "

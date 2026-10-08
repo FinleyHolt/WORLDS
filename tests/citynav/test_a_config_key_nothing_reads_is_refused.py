@@ -26,7 +26,7 @@ def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites():
 
 
 @pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("compact", "enable"), ("ensemble", "keep_count"),
-                                        ("", "flight_model")])
+                                        ("sam", "min_area"), ("", "flight_model")])
 def test_a_key_no_consumer_reads_is_named(tmp_path, block, key):
     data = yaml.safe_load((REPO_ROOT / "configs" / "citynav.yaml").read_text())
     (data[block] if block else data)[key] = 8000
@@ -37,7 +37,8 @@ def test_a_key_no_consumer_reads_is_named(tmp_path, block, key):
 
 
 @pytest.mark.parametrize("key", ["max_steps", "altitude_m", "rgb_upscale_px", "examiner_timeout_s",
-                                 "sensor", "ensemble.keep_m", "compact.examiner_budget"])
+                                 "sensor", "ensemble.keep_m", "compact.examiner_budget",
+                                 "sam.sahi_nms_iou"])
 def test_a_key_the_control_declares_is_never_defaulted(tmp_path, key):
     """Every key is the config's: a config without one is refused naming it,
     never flown on a value the code holds."""
