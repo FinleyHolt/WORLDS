@@ -316,10 +316,11 @@ class FlightHarness:
         cursor = m.feature_tour.cursor
         self._set_pose(pose)
         k = m.frame_counter
-        m.state.record_visit()
 
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
+        # Observed: the stop is a visit (a station's retry of a failed one is not).
+        m.state.record_visit()
         tracked = project_and_stamp_ortho_detections(
             detections, rgb=obs.rgb,
         )

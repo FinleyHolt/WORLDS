@@ -28,6 +28,7 @@ from worlds.search.commit_decision import commit_decision_path
 from benchmarks.citynav.run.episode import EpisodeState
 from worlds.search.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.geolocate import TileFrame
+from worlds.perception.sam.detect_client import SamServerOutage
 
 
 class StubEngine:
@@ -215,3 +216,23 @@ def test_a_fault_in_the_forced_judge_closes_the_mission_and_raises(tmp_path, mon
     engine.judge_tour_end = lost
     row = h.end("no_commit")
     assert h.mission is None and row["commit_path"] == COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
+
+
+def test_a_stop_the_segmenter_failed_is_no_visit(tmp_path, monkeypatch):
+    # The station retries a failed at_stop; only the stop that was observed
+    # counts as a step.
+    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    monkeypatch.setattr(H, "SAM_RETRY_S", 0.0)
+    detect = h.mission.perception.detect
+
+    def out(obs):
+        raise SamServerOutage("down")
+
+    h.mission.perception.detect = out
+    for _ in range(2):
+        with pytest.raises(SamServerOutage):
+            h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.mission.state.visited_xy == [(0.0, 0.0)] and h.mission.feature_tour.cursor == 0
+    h.mission.perception.detect = detect
+    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
