@@ -20,7 +20,7 @@ newline-delimited JSON:
     out  {"event": "commit", "fid", "name", "xy", "commit_path"}   fly to xy and hold; then "end"
     out  {"event": "ended", "row": {...}}             the mission closed (after "end", or with no commit)
     out  {"event": "transcript", "kind", "said", ...}  as the harness says it
-    out  {"event": "fatal", "cmd", "detail"}          the command failed; a failed start leaves no mission open, any other leaves the mission as it was
+    out  {"event": "fatal", "cmd", "detail"}          the command failed; a failed start closes the mission it opened, and an end whose forced Judge failed closes it with no row; after any other the mission stays open (a failed tasking or at_stop keeps the pose it reported, and the tour and stop being flown)
     out  {"event": "error", "detail"}                 a line that is not JSON, or an unknown cmd; the mission is untouched
     out  {"event": "bye"}                             after shutdown
 

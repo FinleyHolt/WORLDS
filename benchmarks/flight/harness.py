@@ -17,7 +17,7 @@ owns the vehicle:
 Every call reuses the bench's engine and phase order, one stop at a time.
 Two differences: a revised instruction replaces the tour from the
 vehicle's pose, and its compile continues the live Reasoners under the
-mission's concept union; a recompile with no Reasoner armed adds its union
+mission's concept union; a recompile with no Reasoner alive adds its union
 to the segmenter's concepts. Rows and the manifest land as the bench's do, so
 ``run_report`` reads a flight root (a sortie that flew only some missions
 needs ``--allow-partial``).
@@ -42,6 +42,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import rgbd_dir, split_path, tiles_dir
 from benchmarks.citynav.run import record
+from benchmarks.citynav.run.adjudicate import judge_after_replay
 from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
 from benchmarks.citynav.run.episode_setup import (
@@ -315,10 +316,11 @@ class FlightHarness:
         cursor = m.feature_tour.cursor
         self._set_pose(pose)
         k = m.frame_counter
-        m.state.record_visit()
 
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
+        # Observed: the stop is a visit (a station's retry of a failed one is not).
+        m.state.record_visit()
         tracked = project_and_stamp_ortho_detections(
             detections, rgb=obs.rgb,
         )
@@ -356,25 +358,31 @@ class FlightHarness:
 
     def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
         """Close the mission and land its row. ``pose`` is where the vehicle
-        ended, the row's ``final_pos_xy`` (not a visit). A mission ended with
-        no commit runs the Judge's forced schema first, as the bench does,
-        unless ``reason`` is ``"abort"``.
+        ended, the row's ``final_pos_xy``: it closes the track and is no
+        stop. A mission ended with no commit runs the Judge's forced schema
+        first, as the bench does (``judge_after_replay``), unless ``reason``
+        is ``"abort"``: a transport loss there lands the row with nothing
+        committed, and any other fault closes the mission and raises.
         """
         m = self._open()
         sl = m.search_loop
         if pose:
             self._set_pose(pose)
         snap = sl.snapshot()
-        if snap.confirmed_target_xy is None and reason != "abort":
-            sl.spend_judge_extensions()
+        lost_judge_path = None
+        if reason != "abort":
+            m.state.belief_snapshot = snap
             try:
-                sl.judge_tour_end(operator_intel="", workdir=str(m.workdir))
-            except Exception:  # the row still lands, with no commit
-                log.exception("forced judge_tour_end raised")
-            snap = sl.snapshot()
+                lost_judge_path = judge_after_replay(search_loop=sl, state=m.state)
+            except BaseException:
+                self._close()
+                raise
+            snap = m.state.belief_snapshot
             if snap.confirmed_target_xy is not None and m.commit is None:
                 self._note_commit(snap)
         rec = self._row(snap, reason)
+        if lost_judge_path is not None:
+            rec["commit_path"] = lost_judge_path
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)
         self._say("ended", f"{reason}: commit={landed.get('commit_fid')} via {landed.get('commit_path')}")
         self._close()
@@ -508,14 +516,16 @@ class FlightHarness:
 
     def _row(self, snap, reason: str) -> dict:
         """The mission's row: scored like a bench episode's
-        (``finish.score_row``) when the mission names a target, on the pose
-        the vehicle ended at; the stops it observed, how often the
-        instruction compiled, and how the mission ended beside it."""
+        (``finish.score_row``) when the mission names a target, on the track
+        the vehicle flew; the stops it observed, how often the instruction
+        compiled, and how the mission ended beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
-        track = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
-        # The track opens at the launch pose; every later point is a stop.
-        steps = max(0, len(track) - 1)
+        visits = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
+        # The visits open at the launch pose; every later one is a stop. The
+        # pose the vehicle ended at closes the track.
+        steps = max(0, len(visits) - 1)
+        track = visits if visits[-1] == final_xy else [*visits, final_xy]
         committed = snap.confirmed_target_xy
         pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
         if m.target_xy is not None:
@@ -524,7 +534,6 @@ class FlightHarness:
                 episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
                 track=track, pred_xy=pred_xy, steps_taken=steps,
                 detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
-                final_xy=final_xy,
             )
         else:
             rec = {

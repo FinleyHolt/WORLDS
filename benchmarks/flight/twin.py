@@ -26,10 +26,10 @@ map's ``--ortho`` (:mod:`benchmarks.flight.registration`), through the same
 each frame served is a row of the mission's ``frames.jsonl``. A stop no frame
 looked within ``--max-offset`` metres of ends the mission there
 (``ended_by: unimaged``), and the Judge answers on what the stops before it
-saw. Replaying the paper's sortie with the code in this tree::
+saw. Replaying the paper's sortie over the ``stanford_paper`` set with the
+code in this tree::
 
-    python -m benchmarks.flight.twin --set ASFLOWN/paper_flights.json \\
-        --followups ASFLOWN/paper_flights.followups.json \\
+    python -m benchmarks.flight.twin \\
         --recording ASFLOWN/recording/sensors.mcap --boresight ASFLOWN/recording/boresight.json \\
         --ortho ROBLE_ORTHO.png --out-root output/flight/asflown
 

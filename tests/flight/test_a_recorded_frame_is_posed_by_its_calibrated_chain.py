@@ -7,9 +7,8 @@ the ground corners its corner pixels meet under the solved boresight and
 the airframe's roll and pitch, and rectifies it north-up by the
 perspective those corners give. At heading 0 the expected values are the
 station's chain's own output for the same fix, attitude and synthetic
-``boresight.json`` (lever arm and per-frame registration aside, which the
-replay does not carry); at any heading a marked pixel is projected where
-the chain casts its ray. Vacuity floor: a level frame with no calibration
+``boresight.json``; at any heading a marked pixel is projected where the
+chain casts its ray. Vacuity floor: a level frame with no calibration
 is the level footprint ``live_observation`` sizes from the sensor.
 """
 

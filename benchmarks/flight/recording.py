@@ -258,10 +258,11 @@ class Recording:
         registered on the ortho and posed by :func:`posed_frame` at the
         chain's pose plus the registration's shift: its pixels, its pose,
         and the row ``frames.jsonl`` records (sequence, UTC, attitude, pose,
-        corners, registration, where it looked and how far from ``xy``). A
-        frame the map refuses takes the shift of the nearest registered
-        frame within :data:`NEAREST_S` (``source: nearest``), else is
-        served unshifted."""
+        corners, registration, and the point it looked at before
+        registration, which picked it, with that point's distance from
+        ``xy``). A frame the map refuses takes the shift of the nearest
+        registered frame within :data:`NEAREST_S` (``source: nearest``),
+        else is served unshifted."""
         b = self.boresight
         i = min(range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
         t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]

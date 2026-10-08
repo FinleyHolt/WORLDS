@@ -71,14 +71,14 @@ def compiler_input(
 
 
 def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
-    """What a follow-on (delta) compile reuses: the live persistent
+    """What a follow-on (delta) compile reuses: the alive persistent
     Reasoners by id, and each one's Interpret plan from the prior turn.
-    ``None`` when no Reasoner is armed, and the caller compiles afresh."""
+    ``None`` when no Reasoner is alive, and the caller compiles afresh."""
     s = state
     reasoners_by_rid = {
         int(rid): reasoner
         for rid, reasoner in s.reasoners.items()
-        if reasoner is not None
+        if reasoner is not None and int(rid) in s.reasoner_alive_rids
     }
     if not reasoners_by_rid:
         return None

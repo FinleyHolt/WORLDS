@@ -16,15 +16,19 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import httpx
 import numpy as np
+import pytest
 
 import benchmarks.flight.harness as H
+from benchmarks.citynav.run.adjudicate import COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
 from benchmarks.flight.harness import FlightHarness, _Mission
 from worlds.search.adjudication import write_judge_decision
 from worlds.search.commit_decision import commit_decision_path
 from benchmarks.citynav.run.episode import EpisodeState
 from worlds.search.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.geolocate import TileFrame
+from worlds.perception.sam.detect_client import SamServerOutage
 
 
 class StubEngine:
@@ -96,6 +100,7 @@ class StubEngine:
 
 def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))  # as _open_mission sets it
     graph = SimpleNamespace(nodes={"parking_3": SimpleNamespace(name="the lot", class_name="parking", provenance="prebaked")})
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
@@ -142,11 +147,10 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     assert d3.kind == "commit" and d3.fid == "parking_3" and d3.name == "the lot" and d3.xy == (31.0, 41.0)
     assert d3.commit_path == "judge"
     row = h.end("commit", {"x": 31, "y": 41})
-    # Three stops after the launch pose; the end pose is final_pos_xy and no
-    # visit (under the interleaved runner the aircraft at one mission's end
-    # is on another's leg).
+    # Three stops after the launch pose; the end pose closes the track (the
+    # commit leg) without counting as a stop.
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
-    assert row["visited_xy"][-1] == [50.0, 50.0] and row["final_pos_xy"] == [31.0, 41.0]
+    assert row["visited_xy"][-2:] == [[50.0, 50.0], [31.0, 41.0]] and row["final_pos_xy"] == [31.0, 41.0]
     assert engine.calls[-1] == "judge" and len(engine.calls) == 17
     rows = [json.loads(line) for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
     assert [r["kind"] for r in rows] == ["stop", "stop", "judge", "stop", "commit", "ended"]
@@ -173,3 +177,62 @@ def test_an_aborted_mission_with_no_commit_writes_no_decision(tmp_path, monkeypa
     row = h.end("abort")
     assert row["commit_fid"] == "parking_3"  # the stubbed write_attempt's, not a decision's
     assert not commit_decision_path(tmp_path).exists() and "judge" not in engine.calls
+
+
+def test_the_commit_leg_is_scored_with_the_track(tmp_path, monkeypatch):
+    # The only pose within the ring is the end pose: OSR reads it, and SPL
+    # pays for the leg flown to it.
+    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    row = h.end("commit", {"x": 31, "y": 41})
+    m = row["metrics"]
+    assert row["visited_xy"] == [[0.0, 0.0], [10.0, 20.0], [31.0, 41.0]] and m["steps_taken"] == 1
+    assert m["SR"] == 1 and m["OSR"] == 1
+    flown = np.hypot(10, 20) + np.hypot(21, 21)
+    assert m["spl_pos"] == round(np.hypot(31, 41) / flown, 4)
+
+
+def test_a_fault_in_the_forced_judge_closes_the_mission_and_raises(tmp_path, monkeypatch):
+    # As the bench's post-replay Judge: a defect is raised, with no row; a
+    # transport loss lands the row and says so in its commit path.
+    landed: list[dict] = []
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: landed.append(rec) or rec)
+
+    def defect(**kw):
+        raise KeyError("a defect in the Judge")
+
+    engine.judge_tour_end = defect
+    with pytest.raises(KeyError):
+        h.end("no_commit")
+    assert h.mission is None and landed == []
+
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: landed.append(rec) or rec)
+
+    def lost(**kw):
+        raise httpx.ConnectError("connection refused")
+
+    engine.judge_tour_end = lost
+    row = h.end("no_commit")
+    assert h.mission is None and row["commit_path"] == COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
+
+
+def test_a_stop_the_segmenter_failed_is_no_visit(tmp_path, monkeypatch):
+    # The station retries a failed at_stop; only the stop that was observed
+    # counts as a step.
+    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    monkeypatch.setattr(H, "SAM_RETRY_S", 0.0)
+    detect = h.mission.perception.detect
+
+    def out(obs):
+        raise SamServerOutage("down")
+
+    h.mission.perception.detect = out
+    for _ in range(2):
+        with pytest.raises(SamServerOutage):
+            h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.mission.state.visited_xy == [(0.0, 0.0)] and h.mission.feature_tour.cursor == 0
+    h.mission.perception.detect = detect
+    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
