@@ -66,8 +66,9 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
 
 def load_block_assets(map_name: str) -> BlockAssets:
     """A baked block's meta and features catalogue, the latter walled
-    against CityRefer descriptions. A missing or unbaked sidecar raises
-    ``FileNotFoundError`` naming the bake to run."""
+    against CityRefer descriptions. A missing sidecar, or a meta with no
+    ``bake.v1_features`` stamp, raises ``FileNotFoundError`` naming the bake
+    to run."""
     stem = tile_stem(map_name)
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.exists():
@@ -77,7 +78,9 @@ def load_block_assets(map_name: str) -> BlockAssets:
     meta = json.loads(meta_path.read_text())
     if "v1_features" not in meta.get("bake", {}):
         raise FileNotFoundError(
-            f"{meta_path} is the unbaked prior. Run benchmarks.citynav.bake_osm_tiles for this block first."
+            f"{meta_path} carries no bake.v1_features stamp (the prior, or a bake by another "
+            "tree). Bake it with benchmarks.citynav.bake_osm_tiles into its own dir and point "
+            "SEARCH_CITYNAV_TILES there."
         )
     bounds = WorldBounds(
         x_min=meta["bounds"]["x_min"],
