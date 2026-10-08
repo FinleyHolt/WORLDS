@@ -190,8 +190,9 @@ def outcome_counts(episodes: dict) -> dict[str, int]:
 
     ``crashed``: the runner's attempt raised outside the infrastructure and
     landed as a scored failure (``status: crashed``). ``aborted``: no commit
-    and no flight, the pre-takeoff abort (``commit_path: none`` and zero
-    steps). ``no_commit``: every non-crashed episode that committed nothing,
+    and no flight, the pre-takeoff abort (``commit_path: none``, zero steps,
+    and a track that never left the start; a flight row's steps are the
+    stops it observed). ``no_commit``: every non-crashed episode that committed nothing,
     aborted or flown (``rows.commits_nothing``); the K sweep's no-commitment
     count.
     """
@@ -202,7 +203,7 @@ def outcome_counts(episodes: dict) -> dict[str, int]:
             continue
         if _rows.commits_nothing(a.row):
             out["no_commit"] += 1
-            if not a.metrics.get("steps_taken"):
+            if not a.metrics.get("steps_taken") and len(a.row.get("visited_xy") or [None]) <= 1:
                 out["aborted"] += 1
     return out
 

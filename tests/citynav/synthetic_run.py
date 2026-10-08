@@ -139,7 +139,7 @@ def episode(
         "map_name": map_name,
         "target_xy": list(target_xy),
         "final_pos_xy": list(final),
-        "visited_xy": [[0.0, 0.0], list(final)],
+        "visited_xy": [[0.0, 0.0], list(final)] if steps else [[0.0, 0.0]],
         "metrics": m,
         "status": status,
         "workdir": workdir.name,

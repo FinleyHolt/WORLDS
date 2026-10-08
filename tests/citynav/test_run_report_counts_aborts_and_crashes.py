@@ -68,3 +68,18 @@ def test_a_success_without_spl_is_counted(tmp_path):
     finish_run(tmp_path)
     mean, missing = run_report.spl(rows.load_scored(tmp_path).metrics)
     assert (mean, missing) == (0.25, 1)
+
+
+def test_a_flight_mission_that_flew_and_observed_no_stop_is_no_abort(tmp_path, capsys):
+    """A flight row's steps are the stops it observed: a mission that flew
+    its first leg and ended there (``ended_by: unimaged``) has zero steps and
+    a track past its launch, so it flew without a commit."""
+    episode(tmp_path, "unimaged", sr=0, osr=0, commit_path="none", commit_fid=None, steps=0,
+            row={"visited_xy": [[0.0, 0.0], [40.0, 30.0]]})
+    episode(tmp_path, "no_tour", sr=0, osr=0, commit_path="none", commit_fid=None, steps=0,
+            row={"visited_xy": [[0.0, 0.0]]})
+    finish_run(tmp_path)
+    assert run_report.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
+    assert "no commitment = 2 (aborted 1, flew without a commit 1)" in out
