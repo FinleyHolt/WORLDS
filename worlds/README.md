@@ -458,5 +458,5 @@ to the segmenter's concepts). Rows land through
 difference that follows from the manifest: it selects every mission of the
 set, so a sortie that flew only some of them is partial and reads only with
 `--allow-partial`. `metrics.ended_by` and
-`metrics.turns` say how the mission closed and how many operator turns it
-took.
+`metrics.turns` say how the mission closed and how many of its compiles
+resolved a tour.
