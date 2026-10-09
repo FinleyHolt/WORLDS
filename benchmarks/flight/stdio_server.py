@@ -29,7 +29,8 @@ field is a non-empty JSON string, a number is a finite JSON number, a pair
 ``[x, y]`` holds two, a pose is an object with ``x`` and ``y`` (``z`` and
 ``heading_deg`` optional), a frame is a readable image given as one of
 ``frame`` or ``frame_b64``, and ``frame_corners_xy`` comes with a frame and
-is a convex footprint in the order ``[FL, FR, BR, BL]``. The optional
+is a convex footprint ``[FL, FR, BR, BL]`` turning clockwise seen from
+above. The optional
 fields (``heading_deg``, ``episode_id``, ``target_xy``, a tasking's or
 end's ``pose``, ``frame``/``frame_b64``, ``frame_corners_xy``, ``reason``)
 are each absent only when missing or null. A command with a field that
