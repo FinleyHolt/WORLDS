@@ -66,8 +66,6 @@ def live_observation(
         )
     if corners_xy is not None:
         given = [(float(p[0]), float(p[1])) for p in corners_xy]
-        if len(given) != 4:
-            raise ValueError(f"corners_xy wants four corners [FL, FR, BR, BL], got {len(given)}")
         rgb, depth, corners = _rectified(rgb, given, height_m, factor)
         return Observation(
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
