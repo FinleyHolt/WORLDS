@@ -53,10 +53,10 @@ def _arms(root: Path, out: Path) -> None:
         (arm / "run_manifest.json").write_text(json.dumps(manifest))
 
 
-def _table() -> list[tuple[str, list[str]]]:
+def _table(header: str = "| Paper number | Command |") -> list[tuple[str, list[str]]]:
     """``(command, the names the row tells a reader to read)`` per row."""
     lines = README.read_text().splitlines()
-    start = lines.index("| Paper number | Command |")
+    start = lines.index(header)
     rows = []
     for line in lines[start + 2:]:
         if not line.startswith("|"):
@@ -103,3 +103,14 @@ def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsy
             assert name in previous, f"{command}: prints no {name!r}"
         ran += 1
     assert ran == 14
+
+
+def test_every_panel_command_runs_as_written(tmp_path, flown_run):
+    """The panels' table runs the same way, over the same roots."""
+    flown_run.resume()
+    _arms(flown_run.root, tmp_path / "output")
+    panels = _table("| Panel | Command |")
+    for command, _names in panels:
+        module = importlib.import_module(f"benchmarks.citynav.analysis.{command.split()[0]}")
+        assert module.main(_argv(command, tmp_path)) == 0, command
+    assert len(panels) == 3
