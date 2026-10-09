@@ -300,7 +300,7 @@ class FlightHarness:
         vp = m.feature_tour.current()
         if vp is None:
             raise RuntimeError("no stop to observe: the tour is exhausted")
-        if str(vp.fid) != str(stop_id):
+        if str(vp.fid) != stop_id:
             log.warning("at_stop: vehicle reports %s, the tour's next stop is %s", stop_id, vp.fid)
         cursor = m.feature_tour.cursor
         self._set_pose(pose)
