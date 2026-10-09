@@ -27,11 +27,14 @@ newline-delimited JSON:
 Every command's fields are decoded before the harness runs it: a text
 field is a non-empty JSON string, a number is a finite JSON number, a pair
 ``[x, y]`` holds two, a pose is an object with ``x`` and ``y`` (``z`` and
-``heading_deg`` optional), and a frame is a readable image. An optional
-field is absent only when it is missing or null. A command with a field
-that does not decode is answered ``error`` and changes nothing: a start
-opens no mission, and a tasking, at_stop or end leaves the open mission as
-it was (an at_stop's stop stands).
+``heading_deg`` optional), a frame is a readable image given as one of
+``frame`` or ``frame_b64``, and ``frame_corners_xy`` comes with a frame and
+encloses an area. The optional fields (``heading_deg``, ``episode_id``,
+``target_xy``, a tasking's or end's ``pose``, ``frame``/``frame_b64``,
+``frame_corners_xy``, ``reason``) are each absent only when missing or
+null. A command with a field that does not decode is answered ``error``
+and changes nothing: a start opens no mission, and a tasking, at_stop or
+end leaves the open mission as it was (an at_stop's stop stands).
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
 station converts lon/lat and height above launch at its side. A frame is a
@@ -90,12 +93,15 @@ def _pose(d: dict) -> dict[str, float | None]:
 
 
 def _corners(req: dict) -> list[tuple[float, float]] | None:
-    """The frame's footprint: exactly four finite ``[x, y]`` corners, or None."""
+    """The frame's footprint: exactly four finite ``[x, y]`` corners enclosing an area, or None."""
     if req.get("frame_corners_xy") is None:
         return None
     corners = [_xy(p) for p in req["frame_corners_xy"]]
     if len(corners) != 4:
         raise ValueError(f"frame_corners_xy wants four [x, y] corners, got {len(corners)}")
+    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1])) / 2
+    if abs(area) <= 1e-6:
+        raise ValueError(f"frame_corners_xy {corners} enclose no area")
     return corners
 
 
@@ -104,6 +110,8 @@ def _frame(req: dict) -> np.ndarray | None:
     inline (``frame_b64``) for a station with no shared disk."""
     from PIL import Image
 
+    if req.get("frame_b64") is not None and req.get("frame") is not None:
+        raise ValueError("give frame or frame_b64, not both")
     if req.get("frame_b64") is not None:
         return np.asarray(Image.open(io.BytesIO(base64.b64decode(req["frame_b64"]))).convert("RGB"))
     if req.get("frame") is not None:
@@ -124,8 +132,11 @@ def _decode(cmd, req: dict) -> dict:
     if cmd == "tasking":
         return {"text": _str(req["text"]), "pose": pose()}
     if cmd == "at_stop":
-        return {"stop_id": _str(req["stop_id"]), "pose": _pose(req["pose"]), "frame_rgb": _frame(req),
-                "frame_corners_xy": _corners(req)}
+        kw = {"stop_id": _str(req["stop_id"]), "pose": _pose(req["pose"]), "frame_rgb": _frame(req),
+              "frame_corners_xy": _corners(req)}
+        if kw["frame_corners_xy"] is not None and kw["frame_rgb"] is None:
+            raise ValueError("frame_corners_xy needs a frame")
+        return kw
     if cmd == "end":
         return {"reason": "commit" if req.get("reason") is None else _str(req["reason"]), "pose": pose()}
     return {}

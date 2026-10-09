@@ -8,6 +8,7 @@ named reaches the harness as pixels.
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 from pathlib import Path
@@ -99,7 +100,15 @@ def test_a_json_line_that_is_not_an_object_is_an_error_and_the_mission_stays_ope
 
 def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop_stands(tmp_path):
     good = {"x": 30, "y": 40, "z": 86, "heading_deg": 0}
+    png = io.BytesIO()
+    Image.fromarray(np.zeros((4, 4, 3), np.uint8)).save(png, format="PNG")
+    b64 = base64.b64encode(png.getvalue()).decode()
+    corners = [[0, 1], [1, 1], [1, 0], [0, 0]]
     bad = [
+        {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame": 5},
+        {"stop_id": "stop_000", "pose": good, "frame_corners_xy": corners},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[1, 1]] * 4},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[0, 0], [1, 1], [2, 2], [3, 3]]},
         {"stop_id": "stop_000", "pose": good, "frame": str(tmp_path / "missing.jpg")},
         {"stop_id": "stop_000", "pose": good, "frame_b64": "not base64 of an image"},
         {"stop_id": "stop_000", "pose": {"x": "east", "y": 40}},
