@@ -152,6 +152,7 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     # Three stops after the launch pose; the end pose closes the track (the
     # commit leg) without counting as a stop.
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
+    assert row["metrics"]["ended_by"] == "commit"
     assert row["visited_xy"][-2:] == [[50.0, 50.0], [31.0, 41.0]] and row["final_pos_xy"] == [31.0, 41.0]
     assert engine.calls[-1] == "judge" and len(engine.calls) == 17
     rows = [json.loads(line) for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
@@ -179,6 +180,14 @@ def test_an_aborted_mission_with_no_commit_writes_no_decision(tmp_path, monkeypa
     row = h.end("abort")
     assert row["commit_fid"] == "parking_3"  # the stubbed write_attempt's, not a decision's
     assert not commit_decision_path(tmp_path).exists() and "judge" not in engine.calls
+
+
+def test_an_end_with_no_commit_noted_is_stamped_no_commit(tmp_path, monkeypatch):
+    # A station's bare end defaults its reason to "commit"; with no commit
+    # before it, the forced Judge commits at the end pose and no leg flew.
+    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    row = h.end("commit", {"x": 10, "y": 20})
+    assert engine.calls == ["judge"] and row["metrics"]["ended_by"] == "no_commit"
 
 
 def test_the_commit_leg_is_scored_with_the_track(tmp_path, monkeypatch):

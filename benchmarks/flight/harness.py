@@ -358,10 +358,13 @@ class FlightHarness:
         is ``"abort"``: a transport loss there lands the row with nothing
         committed, and any other fault closes the mission and raises. A
         mission no compile gave a tour runs no Judge: its row is the bench's
-        pre-flight abort.
+        pre-flight abort. The row's ``ended_by`` is ``reason``, except that
+        ``"commit"`` with no commit noted before the end is ``"no_commit"``.
         """
         m = self._open()
         sl = m.search_loop
+        if reason == "commit" and m.commit is None:
+            reason = "no_commit"
         if pose:
             self._set_pose(pose)
         snap = sl.snapshot()

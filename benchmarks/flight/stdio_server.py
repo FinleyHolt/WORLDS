@@ -10,7 +10,7 @@ newline-delimited JSON:
     in   {"cmd": "tasking", "text": ..., "pose": {x, y, z, heading_deg}}
     in   {"cmd": "at_stop", "stop_id": ..., "pose": {...}, "frame": "<path.jpg>" | "frame_b64": "<base64>" | null (the ortho at the pose is observed, as the twin observes),
           "frame_corners_xy": [[x, y], [x, y], [x, y], [x, y]] | null}   the frame's ground footprint [FL, FR, BR, BL], when the caller posed it
-    in   {"cmd": "end", "reason": ..., "pose": {...} | null}   "abort" skips the forced Judge
+    in   {"cmd": "end", "reason": ..., "pose": {...} | null}   "abort" skips the forced Judge; "commit", the default, lands as "no_commit" when no commit event went out
     in   {"cmd": "shutdown"}
     out  {"event": "ready", "pid", "config", "out_root", "split", "model"}   once, warm
     out  {"event": "catalog", "missions": [...]}
