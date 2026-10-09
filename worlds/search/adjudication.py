@@ -506,18 +506,11 @@ def _commit_fallback(
     extension_idx: int,
     blocks: Any,
     candidate_world_xy: dict[str, list[float] | None],
-) -> dict[str, Any] | None:
-    """Commit the fid a tier below the Judge chose: lock it onto the
-    state, stamp the tier (``fallback_tag``) and record the pass
-    (:func:`write_judge_decision`). ``None`` when the fid does not ground."""
+) -> dict[str, Any]:
+    """Commit the fid a tier below the Judge chose, which every tier
+    grounds before choosing it: lock it onto the state, stamp the tier
+    (``fallback_tag``) and record the pass (:func:`write_judge_decision`)."""
     xy = world_xy(fid)
-    if xy is None:
-        log.warning(
-            "judge: %s picked %s but it does not ground; runner has no target",
-            fallback_tag,
-            fid,
-        )
-        return None
     _record_commit(state, lock, fid, xy)
     decision = {
         "terminal": "submit_final_target",
