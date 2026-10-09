@@ -134,9 +134,9 @@ def render(reads: list[dict]) -> None:
     for r in reads:
         print(f"{Path(r['root']).name}: {r['selection']}")
     print(f"stage of every scored episode, against the {reads[0]['ring_m']:g} m ring")
-    print(f"  {'stage':<20} " + "  ".join(f"{Path(r['root']).name[:18]:>18}" for r in reads))
+    print(f"  {'stage':<21} " + "  ".join(f"{Path(r['root']).name[:18]:>18}" for r in reads))
     for key, label in STAGES:
-        print(f"  {label:<20} " + "  ".join(f"{pct(r['stages'][key], r['n']):>18}" for r in reads))
+        print(f"  {label:<21} " + "  ".join(f"{pct(r['stages'][key], r['n']):>18}" for r in reads))
 
 
 def main(argv: list[str] | None = None) -> int:
