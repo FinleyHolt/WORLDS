@@ -103,7 +103,7 @@ def _finalize_reasoner(reasoner_id: int, interpret_plan: dict) -> dict:
     }
 
 
-def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
+def _unfinished_record(*, rid: Any, error: str) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan (it
     raised, or had no Interpret); the broken filter drops it."""
     return {
@@ -688,7 +688,7 @@ class WorldsCompiler:
                 )
                 if is_transient_infra(e):
                     turn.lost[rid] = e
-                return _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}")
+                return _unfinished_record(rid=rid, error=f"ground_and_ask: {e}")
             if fault is not None:
                 turn.lost[rid] = fault
             return record
@@ -726,7 +726,7 @@ class WorldsCompiler:
 
         for h in interpreted.reasoners:
             if not h.get("parse_tree"):
-                finalized.append(_unfinished_record(h, rid=h["reasoner_id"], error=h.get("error")))
+                finalized.append(_unfinished_record(rid=h["reasoner_id"], error=h.get("error")))
         finalized.sort(key=lambda x: x["reasoner_id"])
         return finalized
 
