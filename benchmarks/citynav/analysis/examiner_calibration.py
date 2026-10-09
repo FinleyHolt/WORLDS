@@ -2,10 +2,10 @@
 """Whether the Examiner's verdicts and confidence track the target's ring, per arm.
 
 Over every scored episode's stops (``stop_round.json``), each Examiner
-verdict on an observation of a ranked candidate, a fid some Reasoner ranks
-in any of the episode's stop replies, is graded against whether the graded
-object lies inside the success ring around the row's ``target_xy`` (the
-manifest's ``success_radius_m``). A detected object is placed from the
+verdict on an observation of a ranked candidate, a fid some retained
+Reasoner ranks pre-flight or in any of the episode's stop replies, is
+graded against whether the graded object lies inside the success ring
+around the row's ``target_xy`` (the manifest's ``success_radius_m``). A detected object is placed from the
 attempt's ``run/graph.json``, a prior one at its cell centroid in the bake
 (``candidate_coverage.place_prior``); one neither places is counted
 unplaced and left out.
@@ -30,7 +30,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.graph_growth import detected_graph
-from benchmarks.citynav.analysis.candidate_coverage import place_prior
+from benchmarks.citynav.analysis.candidate_coverage import place_prior, preflight_rankings, ranked_fids
 from benchmarks.citynav.analysis.verification import stop_rounds
 from benchmarks.citynav.paths import load_env
 
@@ -53,7 +53,7 @@ def read(root: Path, only: set[str] | None, tiles: Path, *, allow_partial: bool 
     for a in scored.episodes.values():
         workdir = root / (a.row.get("workdir") or "")
         stops = list(stop_rounds(workdir))
-        ranked = {
+        ranked = ranked_fids(preflight_rankings(workdir)) | {
             str(c.get("target_fid"))
             for stop in stops
             for reply in (stop.get("replies") or {}).values()

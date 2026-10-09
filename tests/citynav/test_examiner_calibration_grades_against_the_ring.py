@@ -75,3 +75,25 @@ def test_the_no_examiner_arm_grades_nothing(tmp_path, capsys):
     assert examiner_calibration.main([str(root), "--tiles", str(tmp_path), "--json"]) == 0
     (r,) = json.loads(capsys.readouterr().out)
     assert (r["verdicts"], r["unplaced"]) == (0, 0)
+
+
+def test_a_candidate_ranked_only_pre_flight_is_graded(tmp_path, capsys):
+    # The stop's replies come after its verdicts: a FAIL'd candidate every
+    # Reasoner then carries on past still counts, ranked as it was pre-flight.
+    tiles = _bake(tmp_path / "bake")
+    root = tmp_path / "full"
+    w = episode(root, "a", sr=0, target_xy=(0.0, 100.0))
+    write_json(w / "compile" / "turn_0000" / "finalized" / "r0.json", {
+        "reasoner_id": 0, "error": None, "receipt": {"target_noun": "building"},
+        "tour_plan_observations": [{"target_fid": "buildings_1"}],
+        "tour_plan_receipt": {"bindings": [
+            {"name": "building", "status": "resolved", "candidates": [{"feature_id": "buildings_1"}]}]},
+    })
+    write_json(w / "compile" / "turn_0000" / "stop_000" / "stop_round.json", {
+        "observations_with_verdicts": [{"observation": {}, "verdict": _verdict("buildings_1", 0.3, failed=["q"])}],
+        "sweep_records": [], "replies": {"0": {"kind": "carry_on"}},
+    })
+    finish_run(root)
+    assert examiner_calibration.main([str(root), "--tiles", str(tiles), "--json"]) == 0
+    (r,) = json.loads(capsys.readouterr().out)
+    assert r["by_verdict"]["FAIL"] == {"n": 1, "inside": 0}
