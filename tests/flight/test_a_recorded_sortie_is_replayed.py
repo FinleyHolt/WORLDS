@@ -87,8 +87,8 @@ def _replay(tmp_path, monkeypatch, bake, track, *extra: str) -> dict:
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
     missions = tmp_path / "flights.json"
     missions.write_text(json.dumps([{
-        "area": "birmingham", "block": "13", "descriptions": [INSTRUCTION], "ann_ids": [1], "object_ids": [-1],
-        "target_positions": [[1267.0, 1219.0, 12.0]], "trajectory": [[1210.0, 1205.0, 120.0]], "flight": 1}]))
+        "area": "birmingham", "block": "13", "descriptions": [INSTRUCTION], "ann_ids": [1],
+        "target_positions": [[1267.0, 1219.0, 12.0]], "trajectory": [[1210.0, 1205.0, 120.0]]}]))
     mcap = tmp_path / "sensors.mcap"
     _write_sortie(mcap, track)
     boresight = tmp_path / "boresight.json"
