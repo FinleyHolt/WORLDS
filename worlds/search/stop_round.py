@@ -253,8 +253,8 @@ def reasoner_round(
     stop round closed before it finished. ``reasoner_lock()`` returns the
     rid's own lock, which serialises rounds against the same Reasoner;
     ``legal_targets`` and ``world_xy`` are the loop's, called with ``lock``
-    held. A round ``cancel_event`` closes first is undone: its stop and its
-    transcript turns are taken back.
+    held. A round ``cancel_event`` closes first, or one that raises, is
+    undone: its stop and its transcript turns are taken back.
     """
     from worlds.search.reasoning.packets import (
         build_stop_decision_packet,
@@ -278,80 +278,89 @@ def reasoner_round(
         history_list.append(stop_id)
         bound = _binding_fids(state.reasoner_finalized.get(rid) or {})
         grounded = bound | legal_targets()
-    evidence_grounded_fids = _observation_evidence_fids(prep.observations_with_verdicts)
-    grounded |= evidence_grounded_fids
-    if reasoner is None:
-        return (None, None)
+    try:
+        evidence_grounded_fids = _observation_evidence_fids(prep.observations_with_verdicts)
+        grounded |= evidence_grounded_fids
+        if reasoner is None:
+            return (None, None)
 
-    # The sweep records as they stood when this stop's prep finished,
-    # grouped under this Reasoner's leaves.
-    questions_for_rid = list(state.reasoner_questions.get(rid) or [])
-    valid_leaf_ids_for_rid = set(leaf_index(questions_for_rid))
-    candidate_fids: list[str] = []
-    with lock:
-        for obs in state.reasoner_observations.get(rid) or []:
-            fid = obs.get("target_fid")
-            if isinstance(fid, str) and fid and fid not in candidate_fids:
-                candidate_fids.append(fid)
-        sweep_by_fid = _sweep_by_fid(
-            state.cross_pollinate_records[: prep.sweep_records_seen],
-            valid_leaf_ids_for_rid,
-            evidence_grounded_fids,
-        )
-        prior_extension_request = state.judge_last_extension
-
-    with lock:
-        in_view = detections_in_view(
-            state, frame_idx=prep.frame_idx, pose_xy=pose_xy, world_xy=world_xy
-        )
-    # What a repair lists: the Reasoner's bindings, then this stop's
-    # evidence and the objects it segmented.
-    listed = sorted(bound)
-    for fid in sorted(evidence_grounded_fids) + [row["fid"] for row in in_view]:
-        if fid not in listed:
-            listed.append(fid)
-    packet = build_stop_decision_packet(
-        stop_id=stop_id,
-        pose_xy=pose_xy,
-        alt_m=float(prep.alt_m),
-        step_idx=int(prep.step_idx),
-        observations_with_verdicts=_resolve_leaves(
-            prep.observations_with_verdicts, questions_for_rid
-        ),
-        questions=questions_for_rid,
-        candidate_fids=candidate_fids,
-        sweep_by_fid=sweep_by_fid,
-        examiner_enabled=bool(cfg.examiner_enabled),
-        prior_extension_request=prior_extension_request,
-        detections_in_view=in_view,
-    )
-
-    with reasoner_lock():
-        reasoner.cancel_event = cancel_event
-        turns_before = len(reasoner.messages)
-        try:
-            reply = advance_reasoner_one_round(
-                reasoner=reasoner,
-                user_message=packet,
-                ctx=prep.ctx.for_another_reader(),
-                grounded_fids=grounded,
-                listed_fids=listed,
-                valid_leaf_ids=valid_leaf_ids_for_rid,
-                max_tool_turns=int(cfg.agent_max_tool_turns_per_stop),
-                rid_tag=f"r{rid}",
-                examiner_enabled=bool(cfg.examiner_enabled),
-            )
-        except CallCancelled as exc:
-            # The stop's round closed; the round is undone below.
-            reply = CarryOnReply(note=f"cancelled: {exc}")
+        # The sweep records as they stood when this stop's prep finished,
+        # grouped under this Reasoner's leaves.
+        questions_for_rid = list(state.reasoner_questions.get(rid) or [])
+        valid_leaf_ids_for_rid = set(leaf_index(questions_for_rid))
+        candidate_fids: list[str] = []
         with lock:
-            if cancel_event.is_set():
+            for obs in state.reasoner_observations.get(rid) or []:
+                fid = obs.get("target_fid")
+                if isinstance(fid, str) and fid and fid not in candidate_fids:
+                    candidate_fids.append(fid)
+            sweep_by_fid = _sweep_by_fid(
+                state.cross_pollinate_records[: prep.sweep_records_seen],
+                valid_leaf_ids_for_rid,
+                evidence_grounded_fids,
+            )
+            prior_extension_request = state.judge_last_extension
+
+        with lock:
+            in_view = detections_in_view(
+                state, frame_idx=prep.frame_idx, pose_xy=pose_xy, world_xy=world_xy
+            )
+        # What a repair lists: the Reasoner's bindings, then this stop's
+        # evidence and the objects it segmented.
+        listed = sorted(bound)
+        for fid in sorted(evidence_grounded_fids) + [row["fid"] for row in in_view]:
+            if fid not in listed:
+                listed.append(fid)
+        packet = build_stop_decision_packet(
+            stop_id=stop_id,
+            pose_xy=pose_xy,
+            alt_m=float(prep.alt_m),
+            step_idx=int(prep.step_idx),
+            observations_with_verdicts=_resolve_leaves(
+                prep.observations_with_verdicts, questions_for_rid
+            ),
+            questions=questions_for_rid,
+            candidate_fids=candidate_fids,
+            sweep_by_fid=sweep_by_fid,
+            examiner_enabled=bool(cfg.examiner_enabled),
+            prior_extension_request=prior_extension_request,
+            detections_in_view=in_view,
+        )
+
+        with reasoner_lock():
+            reasoner.cancel_event = cancel_event
+            turns_before = len(reasoner.messages)
+            try:
+                reply = advance_reasoner_one_round(
+                    reasoner=reasoner,
+                    user_message=packet,
+                    ctx=prep.ctx.for_another_reader(),
+                    grounded_fids=grounded,
+                    listed_fids=listed,
+                    valid_leaf_ids=valid_leaf_ids_for_rid,
+                    max_tool_turns=int(cfg.agent_max_tool_turns_per_stop),
+                    rid_tag=f"r{rid}",
+                    examiner_enabled=bool(cfg.examiner_enabled),
+                )
+            except CallCancelled as exc:
+                # The stop's round closed; the round is undone below.
+                reply = CarryOnReply(note=f"cancelled: {exc}")
+            except BaseException:
                 del reasoner.messages[turns_before:]
-                history_list.remove(stop_id)
-                return (None, None)
-            if isinstance(reply, CarryOnReply) and reply.lost_to_transport:
-                state.stop_rounds_lost_to_transport += 1
-    return (reply, packet)
+                raise
+            with lock:
+                if cancel_event.is_set():
+                    del reasoner.messages[turns_before:]
+                    history_list.remove(stop_id)
+                    return (None, None)
+                if isinstance(reply, CarryOnReply) and reply.lost_to_transport:
+                    state.stop_rounds_lost_to_transport += 1
+        return (reply, packet)
+    except BaseException:
+        # A round that raised is taken back as a cancelled one is.
+        with lock:
+            history_list.remove(stop_id)
+        raise
 
 
 def finalize_stop(
