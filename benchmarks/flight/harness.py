@@ -298,13 +298,13 @@ class FlightHarness:
         sized from the sensor at the pose."""
         m = self._open()
         sl = m.search_loop
+        self._set_pose(pose)
         vp = m.feature_tour.current()
         if vp is None:
             raise RuntimeError("no stop to observe: the tour is exhausted")
         if str(vp.fid) != stop_id:
             log.warning("at_stop: vehicle reports %s, the tour's next stop is %s", stop_id, vp.fid)
         cursor = m.feature_tour.cursor
-        self._set_pose(pose)
         k = m.frame_counter
 
         try:

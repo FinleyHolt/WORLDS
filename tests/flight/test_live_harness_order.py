@@ -287,9 +287,11 @@ def test_a_failed_last_stop_exhausts_the_tour(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45})
     assert h.remaining().stops == [] and "judge" not in engine.calls
+    # The stop past the last one still moves the vehicle to the pose it reported.
     with pytest.raises(RuntimeError, match="exhausted"):
-        h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45})
-    assert h.end("abort")["metrics"]["steps_taken"] == 0
+        h.at_stop("stop_001", {"x": 60, "y": 70, "z": 86, "heading_deg": 45})
+    row = h.end("abort")
+    assert row["metrics"]["steps_taken"] == 0 and row["final_pos_xy"] == [60.0, 70.0]
 
 
 def test_a_flown_row_carries_the_benchs_engine_costs(tmp_path, monkeypatch):
