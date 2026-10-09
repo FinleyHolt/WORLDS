@@ -195,14 +195,12 @@ def wait_first_m_under_deadline(
                     label, len(durations), quorum, len(fut_to_idx),
                 )
                 break
-        cancelled_idx += _cancel_pending(
-            fut_to_idx, cancel_events, items, on_cancel, cutoff_reason or "first_m", results_by_idx
-        )
+        reason = cutoff_reason or "all_done"
+        cancelled_idx += _cancel_pending(fut_to_idx, cancel_events, items, on_cancel, reason, results_by_idx)
         if cancelled_idx:
-            log.info("%s race cancelling %s; reason=%s", label, cancelled_idx, cutoff_reason or "first_m")
+            log.info("%s race cancelling %s; reason=%s", label, cancelled_idx, reason)
         return results_by_idx, _summary(
-            n, durations=durations, finish_order=finish_order,
-            cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
+            n, durations=durations, finish_order=finish_order, cancelled_idx=cancelled_idx, reason=reason,
         )
     except BaseException:
         _abandon(cancel_events)
