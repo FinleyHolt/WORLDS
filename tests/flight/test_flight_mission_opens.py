@@ -144,23 +144,26 @@ def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abor
 class _ScriptedCompiler:
     """Lands each compile in ``compile/turn_<step_idx>/`` as the compiler
     does, keeping a Reasoner only where ``keeps`` says, with ``stops`` stops
-    (one per kept turn unless given)."""
+    (one per kept turn unless given), and records the instruction each
+    compile was handed."""
 
     def __init__(self, keeps: list[bool], stops: list[int] | None = None):
         self.workdir = None
         self.keeps = list(keeps)
         self.stops = list(stops) if stops is not None else [int(k) for k in keeps]
         self.turns: list[int] = []
+        self.instructions: list[str] = []
 
     def compile(self, ci, **_kw):
         self.turns.append(int(ci.step_idx))
+        self.instructions.append(ci.mission["instruction"])
         keep = self.keeps.pop(0)
         stops = [{"stop_id": f"stop_{i:03d}", "observations": [],
                   "pose": {"x": 1.0 + i, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}
                  for i in range(self.stops.pop(0))]
         turn = self.workdir / "compile" / f"turn_{ci.step_idx:04d}"
         turn.mkdir(parents=True, exist_ok=True)
-        (turn / "tour.json").write_text(json.dumps({"operator_text": ci.mission["instruction"], "stops": stops}))
+        (turn / "tour.json").write_text(json.dumps({"stops": stops}))
         return {"ensemble": {"alive_rids": [0] if keep else []},
                 "reasoners": [{"reasoner_id": 0, "_persistent_reasoner": object()}]}
 
@@ -179,9 +182,7 @@ def test_each_compile_lands_its_own_turn(tmp_path, stub_block):
     assert said[-1].endswith("; no tour")
     tour = h.tasking("the car is a red SUV")
     assert h.compiler.turns == [0, 1, 2]
-    texts = [json.loads((h.mission.workdir / "compile" / f"turn_{t:04d}" / "tour.json").read_text())["operator_text"]
-             for t in (0, 1, 2)]
-    assert texts == ["find the car", "the car is red", "the car is a red SUV"]
+    assert h.compiler.instructions == ["find the car", "the car is red", "the car is a red SUV"]
     assert (tour.turn, [s.stop_id for s in tour.stops]) == (2, ["stop_000"])
     assert h.mission.search_loop.state.compile_seq == 3
     h.end("abort")
