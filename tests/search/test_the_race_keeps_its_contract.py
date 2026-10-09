@@ -97,7 +97,7 @@ def test_keep_m_valid_finishers_are_kept_or_every_one_of_fewer(keep_m, kept, rea
                         finish_in_order([0, 1, 2])),
         deadline_s=30.0, keep_m=keep_m, **_callbacks({}),
     )
-    assert summary["keep_m"] == keep_m
+    assert set(summary) == {"n_launch", "valid_durations_ms", "finish_order", "cancelled_indices", "reason"}
     assert sorted(i for i, r in results.items() if r["valid"]) == list(range(kept))
     assert summary["cancelled_indices"] == list(range(kept, 3))
     assert summary["reason"] == reason
@@ -109,7 +109,7 @@ def test_a_single_launch_is_raced_not_skipped():
         deadline_s=30.0, keep_m=1, **_callbacks({}),
     )
     assert results == {0: {"idx": 0, "valid": True}}
-    assert (summary["n_launch"], summary["keep_m"], summary["reason"]) == (1, 1, "first_m")
+    assert (summary["n_launch"], summary["reason"]) == (1, "first_m")
 
 
 def test_an_invalid_finisher_never_counts_toward_the_quorum(finish_in_order):

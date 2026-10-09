@@ -705,11 +705,9 @@ class WorldsCompiler:
         # Keep parseable order, so the broken filter reads results by index.
         finalized = [results_by_idx[i] for i in range(len(parseable))]
         # The race summary is keyed by parseable index; name the Reasoners.
-        for key, idx_key in (
-            ("cancelled_reasoners", "cancelled_indices"),
-            ("finished_reasoners", "finish_order"),
-        ):
-            race_summary[key] = [int(parseable[i]["reasoner_id"]) for i in race_summary[idx_key]]
+        rids = [int(h["reasoner_id"]) for h in parseable]
+        race_summary["finish_order"] = [rids[i] for i in race_summary["finish_order"]]
+        race_summary["cancelled_reasoners"] = [rids[i] for i in race_summary["cancelled_indices"]]
         self._last_ground_and_ask_race = race_summary
         for record in finalized:
             turn.workdir.write_one_finalized(record)

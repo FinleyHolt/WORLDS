@@ -82,26 +82,22 @@ def _cancel_pending(
 
 
 def _summary(
-    label: str,
     n: int,
-    deadline_s: float,
     *,
     durations: list[float],
     finish_order: list[int],
     cancelled_idx: list[int],
     reason: str,
-    keep_m: int | None = None,
 ) -> dict[str, Any]:
     """The race's summary: launches, valid finishers' times (ms), finish
     order, cancelled slots, and why it ended."""
-    summary: dict[str, Any] = {"label": label, "n_launch": n, "deadline_s": float(deadline_s)}
-    if keep_m is not None:
-        summary["keep_m"] = keep_m
-    summary["valid_durations_ms"] = [round(d * 1000.0, 1) for d in durations]
-    summary["finish_order"] = list(finish_order)
-    summary["cancelled_indices"] = list(cancelled_idx)
-    summary["reason"] = reason
-    return summary
+    return {
+        "n_launch": n,
+        "valid_durations_ms": [round(d * 1000.0, 1) for d in durations],
+        "finish_order": list(finish_order),
+        "cancelled_indices": list(cancelled_idx),
+        "reason": reason,
+    }
 
 
 def _timed(
@@ -205,9 +201,8 @@ def wait_first_m_under_deadline(
         if cancelled_idx:
             log.info("%s race cancelling %s; reason=%s", label, cancelled_idx, cutoff_reason or "first_m")
         return results_by_idx, _summary(
-            label, n, deadline_s, durations=durations, finish_order=finish_order,
+            n, durations=durations, finish_order=finish_order,
             cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
-            keep_m=keep_m,
         )
     except BaseException:
         _abandon(cancel_events)
