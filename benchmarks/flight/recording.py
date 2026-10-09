@@ -169,9 +169,9 @@ def _nearest(times: list[int], t: int) -> int:
 
 
 class Recording:
-    """Every frame the sortie took while its latest fix was above
-    :data:`AIRBORNE_M` and whose nearest fix is too, posed through
-    ``boresight`` and registered on ``ortho`` when served."""
+    """Every frame the sortie took while the latest fix read before it in
+    the file was above :data:`AIRBORNE_M` and whose nearest fix is too,
+    posed through ``boresight`` and registered on ``ortho`` when served."""
 
     def __init__(self, path: str | Path, map_name: str, boresight: Boresight, ortho: MapOrtho) -> None:
         from mcap.exceptions import McapError
