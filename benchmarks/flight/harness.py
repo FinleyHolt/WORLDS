@@ -280,7 +280,7 @@ class FlightHarness:
         recompiles and the tour stands.
         """
         m = self._open()
-        text = (text or "").strip()
+        text = text.strip()
         if not text or not m.search_loop.should_compile(text):
             return None
         if pose:
