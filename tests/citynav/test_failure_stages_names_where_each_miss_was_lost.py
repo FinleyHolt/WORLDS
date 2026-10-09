@@ -1,6 +1,7 @@
 """failure_stages gives every scored episode one stage: success, or where the miss was lost.
 
-In order: a crash; a pre-takeoff abort; with the committed point inside
+In order: a crash; a pre-takeoff abort; a flown episode that committed
+nothing; with the committed point inside
 the ring (``sr_pred`` = 1), a commit after motion (that point was chosen
 once motion had ended, so no leg flew to it: a bench row's replay records no
 ``descent_xy``, a flight row did not end ``ended_by: commit``), the budget
@@ -65,22 +66,29 @@ def test_each_episode_lands_in_one_stage(tmp_path, capsys):
     finalized(w, 0, ["detected_7"])
     judge_pass(w, 0, {0: ["detected_7"]}, {"detected_7": None})
 
-    w = episode(tmp_path, "unjudged", sr=0, sr_pred=0, commit_path="judge_lost_to_transport:none")
+    w = episode(tmp_path, "unjudged", sr=0, sr_pred=0)
     finalized(w, 0, ["near_0"])
+
+    # Flown, then nothing committed: its Judge pass held the target, but no choice was made.
+    w = episode(tmp_path, "uncommitted", sr=0, sr_pred=0, commit_path="judge_lost_to_transport:none",
+                commit_fid=None)
+    finalized(w, 0, ["near_0"])
+    judge_pass(w, 0, {0: ["near_0"]}, {"near_0": NEAR})
     finish_run(tmp_path)
 
     (r,) = failure_stages.read_roots([tmp_path], tiles=tmp_path / "no_bake")
     assert r["stages"] == {
         "success": 1, "crashed": 1, "preflight_abort": 1, "navigation": 3, "commit_after_motion": 2,
         "budget_before_transit": 1, "judge_mis_selection": 1, "lost_in_sweep": 1, "ground_miss": 1,
-        "unresolved": 1, "no_judge_record": 1,
+        "unresolved": 1, "no_judge_record": 1, "no_commit": 1,
     }
     assert (r["by_episode"]["miss"], r["by_episode"]["walked_out"]) == ("ground_miss", "budget_before_transit")
     assert r["by_episode"]["leg_out"] == "navigation"
+    assert r["by_episode"]["uncommitted"] == "no_commit"
 
     assert failure_stages.main([str(tmp_path), "--tiles", str(tmp_path / "no_bake")]) == 0
     out = capsys.readouterr().out
-    assert "ground miss" in out and "budget before transit" in out and "1/14 (7.1%)" in out
+    assert "ground miss" in out and "budget before transit" in out and "1/15 (6.7%)" in out and "no commit" in out
 
 
 def test_a_bench_miss_inside_the_ring_with_no_replay_record_is_refused(tmp_path):

@@ -7,6 +7,7 @@ in this order:
   success              ``SR`` = 1
   crashed              the attempt raised and landed as a scored failure
   preflight_abort      no commit and no flight (``run_report.is_preflight_abort``)
+  no_commit            flown, and nothing committed (``rows.commits_nothing``)
   commit_after_motion  the committed point lies inside the ring
                        (``metrics.sr_pred`` = 1), chosen once motion had
                        ended: no leg flew to it (a bench row's replay records
@@ -57,6 +58,7 @@ STAGES = (
     ("success", "success"),
     ("crashed", "crashed"),
     ("preflight_abort", "pre-flight abort"),
+    ("no_commit", "no commit"),
     ("ground_miss", "ground miss"),
     ("lost_in_sweep", "lost in the sweep"),
     ("judge_mis_selection", "Judge mis-selection"),
@@ -77,6 +79,8 @@ def stage(root: Path, a, tiles: Path, radius: float) -> str:
         return "crashed"
     if is_preflight_abort(a):
         return "preflight_abort"
+    if _rows.commits_nothing(row):
+        return "no_commit"
     if a.metrics.get("sr_pred"):
         if "ended_by" in a.metrics:  # a flight row: scored on the flown track, no replay
             return "navigation" if a.metrics["ended_by"] == "commit" else "commit_after_motion"
