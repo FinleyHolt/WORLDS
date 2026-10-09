@@ -69,7 +69,7 @@ def swept(tmp_path, monkeypatch, sweep, write_tour):
          "observations": [{"target_fid": "roads_2", "question_ids": ["r1:q4"], "priority": 0.5}]},
     ]}))
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    tour = FeatureTour.from_tour_json(tmp_path)
+    tour = FeatureTour.from_tour_json(turn / "tour.json")
     loop = Loop()
     # The control's cruise is 125 m: an appended stop must not fly at it.
     assert sweep.cfg.altitude_m == 125.0

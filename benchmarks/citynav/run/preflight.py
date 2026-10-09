@@ -15,6 +15,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from worlds.search.feature_tour import FeatureTour
@@ -68,7 +69,8 @@ def preflight_compile(
 
     raw = result if result is not None else {}
     lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
-    feature_tour = FeatureTour.from_tour_json(os.environ["SEARCH_COMPILE_WORKDIR"])
+    feature_tour = FeatureTour.from_tour_json(
+        Path(os.environ["SEARCH_COMPILE_WORKDIR"]) / "compile" / "turn_0000" / "tour.json")
     if not feature_tour.viewpoints:
         _log_no_tour(raw, episode)
     return feature_tour, lost

@@ -430,25 +430,20 @@ class FlightHarness:
         m.reasoners_lost_to_transport = len(((result or {}).get("ensemble") or {}).get("lost_to_transport_rids") or [])
         m.state.belief_snapshot = sl.snapshot()
         wall = time.perf_counter() - t0
-        tour_path = m.workdir / "compile" / f"turn_{seq:04d}" / "tour.json"
-        n_stops = 0
-        if tour_path.is_file():
-            n_stops = len(json.loads(tour_path.read_text()).get("stops") or [])
+        tour = FeatureTour.from_tour_json(m.workdir / "compile" / f"turn_{seq:04d}" / "tour.json")
         if sl.state.last_intel_text == text:
             # The engine re-armed the Reasoners with ``text``; the mission flies under it.
             m.instruction = text
-        if n_stops == 0:
-            # ``from_tour_json`` would fall back to an older turn; the tour
-            # being flown stands (empty before any compile gave one).
+        if not tour.viewpoints:
+            # The tour being flown stands (empty before any compile gave one).
             stands = "the tour stands" if m.feature_tour.viewpoints else "no tour"
             self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; {stands}")
             return
-        m.feature_tour = FeatureTour.from_tour_json(m.workdir)
-        m.feature_tour.cursor = 0
+        m.feature_tour = tour
         m.tour_turn = seq
         m.turns += 1
-        stops = ", ".join(str(vp.fid) for vp in m.feature_tour.viewpoints)
-        self._say("compile", f"turn {seq}: {n_stops} stops in {wall:.0f} s: {stops}")
+        stops = ", ".join(str(vp.fid) for vp in tour.viewpoints)
+        self._say("compile", f"turn {seq}: {len(tour.viewpoints)} stops in {wall:.0f} s: {stops}")
 
     def _observe(self, frame_rgb: np.ndarray | None, frame_corners_xy: list | None):
         m = self._open()

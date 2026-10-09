@@ -54,27 +54,24 @@ class FeatureTour:
         return cls(viewpoints=[])
 
     @classmethod
-    def from_tour_json(cls, workdir: Path | str) -> "FeatureTour":
-        """The stops of the latest ``<workdir>/compile/turn_NNNN/tour.json``
-        with stops; empty when none has."""
-        for turn_dir in sorted((Path(workdir) / "compile").glob("turn_*"), reverse=True):
-            tour_path = turn_dir / "tour.json"
-            if not tour_path.is_file():
-                continue
-            stops = json.loads(tour_path.read_text())["stops"]
-            if stops:
-                log.info("feature_tour: loaded %d viewpoints from %s", len(stops), tour_path)
-                return cls(viewpoints=[
-                    TourViewpoint(
-                        fid=stop["stop_id"],
-                        xy=(stop["pose"]["x"], stop["pose"]["y"]),
-                        altitude_m=stop["pose"]["alt_m"],
-                        heading_deg=stop["pose"]["heading_deg"],
-                        observations=tuple(stop["observations"]),
-                    )
-                    for stop in stops
-                ])
-        return cls.empty()
+    def from_tour_json(cls, tour_path: Path | str) -> "FeatureTour":
+        """The stops of one compile turn's ``tour.json``; empty when the
+        turn wrote none."""
+        tour_path = Path(tour_path)
+        if not tour_path.is_file():
+            return cls.empty()
+        stops = json.loads(tour_path.read_text())["stops"]
+        log.info("feature_tour: loaded %d viewpoints from %s", len(stops), tour_path)
+        return cls(viewpoints=[
+            TourViewpoint(
+                fid=stop["stop_id"],
+                xy=(stop["pose"]["x"], stop["pose"]["y"]),
+                altitude_m=stop["pose"]["alt_m"],
+                heading_deg=stop["pose"]["heading_deg"],
+                observations=tuple(stop["observations"]),
+            )
+            for stop in stops
+        ])
 
 
 def apply_judge_extension(

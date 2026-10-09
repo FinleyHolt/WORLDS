@@ -62,9 +62,9 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
     assert (obs_far.target_fid, obs_far.question_ids, obs_far.priority) == (
         "buildings_1", ["r1::q4", "r1::q3"], 0.7)
 
-    workdir = tmp_path / "attempt"
-    write_tour_json(stops, workdir / "compile" / "turn_0000" / "tour.json", header={"turn": 0})
-    flown = FeatureTour.from_tour_json(workdir)
+    tour_path = tmp_path / "attempt" / "compile" / "turn_0000" / "tour.json"
+    write_tour_json(stops, tour_path, header={"turn": 0})
+    flown = FeatureTour.from_tour_json(tour_path)
     assert [vp.fid for vp in flown.viewpoints] == ["stop_000", "stop_001"]
     assert [vp.xy for vp in flown.viewpoints] == [(s.pose[0], s.pose[1]) for s in stops]
     assert [vp.altitude_m for vp in flown.viewpoints] == [60.0, 60.0]
