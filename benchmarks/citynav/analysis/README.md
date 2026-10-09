@@ -12,13 +12,15 @@ Never hand-parse `episodes.jsonl`: an episode can carry several attempts, and
 some rows are infrastructure casualties that never got a fair run.
 `rows.py` is the one definition of which attempt is an episode's result (its
 first fully complete attempt, by start time) and of which episodes a reader
-scores (those whose result carries `metrics.SR`). Every reader reads through
-`rows.load_scored`, takes the success bit from the row's `metrics.SR` rather
+scores (those whose result carries `metrics.SR`). Every reader but
+`episode_trace`, which reads one episode's result attempt
+(`rows.load_attempts`), reads through `rows.load_scored`, takes the success bit from the row's `metrics.SR` rather
 than recomputing it, and takes the ring from the run manifest's resolved
 config (`success_radius_m`). `--episodes-of <root>` means one thing in every
 reader that takes it, and every reader prints its numbers as JSON on `--json`.
 
-A reader never shrinks a denominator in silence. Every reader refuses a root
+A reader never shrinks a denominator in silence. Every reader that reads
+through `rows.load_scored` refuses a root
 whose scored episodes are not its whole selection, episode by episode (the
 manifest's `selection.episode_ids`, or every episode `--episodes-of` names),
 and names the shortfall: an episode only ever an infrastructure casualty, an
