@@ -23,11 +23,15 @@ from benchmarks.citynav.analysis import (
     candidate_coverage,
     examiner_calibration,
     graph_growth,
+    episode_trace,
+    failure_stages,
     leg_accuracy,
     replay_at_budget,
     run_report,
+    stage_cost,
     trajectory_outcomes,
     verification,
+    vote_override,
 )
 
 
@@ -48,7 +52,8 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     # the run without it.
     for main in (run_report.main, arm_table.main, candidate_coverage.main, replay_at_budget.main,
                  trajectory_outcomes.main, leg_accuracy.main, graph_growth.main,
-                 verification.main, examiner_calibration.main):
+                 verification.main, examiner_calibration.main, stage_cost.main,
+                 failure_stages.main, vote_override.main):
         with pytest.raises(SystemExit, match="scores 4 of the 5 episodes its manifest selects: "
                                              "1 only ever infrastructure casualties"):
             main([str(root)])
@@ -118,6 +123,10 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
         (graph_growth.main, [root], lambda j: j[0]["episodes"], 5),
         (verification.main, [root], lambda j: (j[0]["episodes_with_stops"], j[0]["stops"]), (3, 3)),
         (examiner_calibration.main, [root], lambda j: (j[0]["verdicts"], j[0]["unplaced"]), (0, 0)),
+        (stage_cost.main, [root], lambda j: (j[0]["n"], j[0]["usage_mismatch"]), (5, 0)),
+        (failure_stages.main, [root], lambda j: j[0]["n"], 5),
+        (vote_override.main, [root], lambda j: (j[0]["judge_commits"], j[0]["no_commit"]), (3, 2)),
+        (episode_trace.main, [root, commits["episode_id"]], lambda j: j["commit"]["fid"], COMMITTED),
     ):
         assert main([*map(str, argv), "--json"]) == 0
         assert headline(json.loads(capsys.readouterr().out)) == expected, main.__module__

@@ -102,7 +102,7 @@ def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsy
         for name in names:
             assert name in previous, f"{command}: prints no {name!r}"
         ran += 1
-    assert ran == 14
+    assert ran == 21
 
 
 def test_every_panel_command_runs_as_written(tmp_path, flown_run):

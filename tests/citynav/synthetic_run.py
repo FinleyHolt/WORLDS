@@ -221,3 +221,70 @@ def flown_episode(
     write_json(workdir / "compile" / "turn_0000" / "tour.json",
                {"start_xy": list(start), "altitude_m": alt})
     return workdir
+
+
+def llm_call(workdir: Path, kind: str, *, schema: str | None = None, tools: tuple[str, ...] = (),
+             usage: dict | None = None, start: float = 0.0, seconds: float = 1.0) -> None:
+    """One model call into ``flight/llm/transcript.jsonl`` through the
+    transport's own writers (``worlds.llm.http``): the request at ``start``,
+    and, unless ``usage`` is ``None`` (a call that never answered), the
+    answer ``seconds`` later carrying ``usage``."""
+    import uuid
+    from unittest import mock
+
+    from worlds.llm import http
+
+    body: dict = {"model": "m", "messages": [{"role": "user", "content": kind}]}
+    if schema:
+        body["response_format"] = {"type": "json_schema",
+                                   "json_schema": {"name": schema, "schema": {}, "strict": True}}
+    if tools:
+        body["tools"] = [{"type": "function", "function": {"name": t}} for t in tools]
+    directory = workdir / "flight" / "llm"
+    rid = uuid.uuid4().hex
+    with mock.patch.object(http.time, "time", return_value=start):
+        http._flight_request_record(directory, rid, body,
+                                    {"transport_kind": kind, "transport_subagent_id": 0})
+    if usage is not None:
+        with mock.patch.object(http.time, "time", return_value=start + seconds):
+            http._flight_response_record(directory, rid, {"choices": [], "usage": usage})
+
+
+def finalized(workdir: Path, rid: int, ranking: list[str], *, dropped: bool = False,
+              turn: int = 0) -> Path:
+    """One Reasoner's ``compile/turn_<n>/finalized/r<rid>.json``: its target
+    binding ranks ``ranking``, best first; ``dropped`` is a Reasoner the
+    keep-first-M race culled."""
+    rec: dict = {
+        "reasoner_id": rid,
+        "error": None,
+        "receipt": {"target_noun": "the target"},
+        "tour_plan_observations": [{"target_fid": f} for f in ranking[:1]],
+        "tour_plan_receipt": {"bindings": [{
+            "name": "the target", "status": "resolved",
+            "candidates": [{"feature_id": f, "reason": "named"} for f in ranking],
+        }]},
+    }
+    if dropped:
+        rec.update(dropped=True, error="dropped: first_m")
+    return write_json(workdir / "compile" / f"turn_{turn:04d}" / "finalized" / f"r{rid}.json", rec)
+
+
+def judge_pass(workdir: Path, n: int, ranked: dict[int, list[str]],
+               world_xy: dict[str, tuple[float, float] | None], decision: dict | None = None,
+               *, commit: bool = False) -> Path:
+    """Pass ``n`` through the Judge, ``flight/judge/extension_<n>.json``: each
+    alive Reasoner's ranking, where each ranked candidate grounds, and the
+    decision; ``commit`` also lands it as ``flight/commit_decision.json``."""
+    payload = {
+        "extension_idx": n,
+        "alive_reasoner_candidates": {
+            str(rid): [{"target_fid": f, "rank": i} for i, f in enumerate(fids)]
+            for rid, fids in ranked.items()
+        },
+        "candidate_world_xy": {f: (list(xy) if xy is not None else None) for f, xy in world_xy.items()},
+        "decision": decision or {},
+    }
+    if commit:
+        write_json(workdir / "flight" / "commit_decision.json", payload)
+    return write_json(workdir / "flight" / "judge" / f"extension_{n:02d}.json", payload)

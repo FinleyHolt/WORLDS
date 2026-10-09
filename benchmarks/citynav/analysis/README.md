@@ -31,8 +31,10 @@ it stands and prints the shortfall beside every number.
 The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
-`compile/turn_<n>/tour.json`, `compile/turn_<n>/stop_<k>/stop_round.json`,
-`run/compliant_trajectory.json` and `run/graph.json`.
+`flight/llm/transcript.jsonl`, `compile/turn_<n>/tour.json`,
+`compile/turn_<n>/race.json`, `compile/turn_0000/finalized/r<i>.json`,
+`compile/turn_<n>/stop_<k>/stop_round.json`, `run/compliant_trajectory.json`,
+`run/graph.json`, and a baseline's `<policy>/calls.json`.
 
 ## Which reader derives which number in the paper
 
@@ -64,8 +66,15 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Fig. 3d: SR and generated tokens per episode at every reasoning-effort setting, per harness, and the best SR within a per-episode token budget | `arm_table output/full output/effort/worlds_* output/visa output/effort/visa_* output/geonav output/effort/geonav_* --frontier --episodes-of output/no_examiner` |
 | Fig. 3d text: 46.5% with 38.3M generated tokens at effort 0.9 against GeoNav's 27.7% with 42.3M; 71.1% fewer tokens for 3.5 points from 0.99 to 0.9 | `SR%` and `generated M` in the command above |
 | Table III: SR, per-episode mean input and generated tokens (k) and median model requests over every scored episode, summed worker hours | `arm_table output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 output/no_examiner output/visa output/geonav --episodes-of output/no_examiner` |
+| Limitations (one run, shared targets, cities): SR's 95% interval, Wilson's and a bootstrap that resamples targets (`map_name` and `target_xy`), and SR by city (the `map_name` before `_block_`) | `run_report output/full` (`SR 95% CI`, `SR by city`); arm_table prints both intervals per arm |
+| The Judge and its ladder: SR by the extensions the Judge used (the highest `flight/judge/extension_<n>.json`; 0, 1 or 2) and by the tier that committed (`commit_path` after its last `:`) | `run_report output/full` (`Judge extensions used`, `commit tier`) |
 | Full-split cost: median 1.63M prompt tokens and 114 requests per episode; 1,936 worker hours (each over every scored episode) | `run_report output/full` (`cost per episode`, `cost totals`) |
+| Table III's worker hours split: the hours spent perceiving (`metrics.perception_s`: render, segment, fold) and the SAM frames per episode, over the episodes whose row carries them | `run_report output/full output/no_examiner` (`perception (`, `worker h`) |
+| Table III caveats: the requests cancelled before the serve reported their usage (`llm_usage.cancelled`; a culled Reasoner's among them), and each baseline's answered calls by mode from `<policy>/calls.json` (`free`, `free+extract`, `truncated+constrained`); upstream's NE beside SR | `run_report output/full output/visa output/geonav` (`cancelled requests`, `call modes`, `NE`) |
+| Spend by stage beside Table III and Fig. 3d: per-episode requests, input and generated tokens and call-seconds for Interpret, Ground, Ask, the stop rounds, the Examiner, the Judge and compaction, with the compile races' launched, kept and cancelled Reasoners (`race.json`) | `stage_cost output/full output/no_examiner --episodes-of output/no_examiner` (`stop_round`, `transcripts:`) |
 | Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
+| Where each miss was lost, per arm (extends Fig. 2): pre-flight abort, ground miss (no retained Reasoner's pre-flight candidate inside the ring), lost in the sweep, Judge mis-selection, navigation | `failure_stages output/full output/no_examiner output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 output/effort/worlds_* --episodes-of output/no_examiner` (`ground miss`, `lost in the sweep`, `Judge mis-selection`, `navigation`) |
+| Fig. 4 as a rate: the share of the Judge's own commits that override the Reasoners' plurality, against the pre-flight votes and the latest, with SR in each stratum, per K | `vote_override output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 --episodes-of output/reasoners_1` (`overrode the plurality`, `plurality`, `minority`, `unvoted`) |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
 
 Three panels read what the runner records for them (every reader below
@@ -76,6 +85,12 @@ takes `--episodes-of` and `--json`):
 | Geometric checks per arm: the sweep's pass, fail and 0.5 rates over every stop's `sweep_records`, by axis, and their agreement with the Examiner's verdict on the same candidate and question; the No-Examiner arm has the geometry alone | `verification output/full output/no_examiner` |
 | Examiner calibration per arm: the share of PASS, FAIL and UNKNOWN verdicts on ranked candidates whose object lies inside the ring, and the same by confidence bin; prior objects placed from the bake, detected ones from `run/graph.json` | `examiner_calibration output/full` |
 | Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`) | `graph_growth output/full output/no_examiner` |
+
+Fig. 4 traces one episode: `episode_trace output/full <episode_id>` prints its
+pre-flight votes and rankings, every compile turn's requested map objects
+and stops, the Examiner's PASS / FAIL / UNKNOWN counts per graded candidate,
+each Judge pass, the commit, and every named candidate's distance to the
+target.
 
 `run_report` also prints the serve's prefix-cache hit rate
 (`llm_usage.cached_tokens` over `prompt_tokens`, over the rows that carry

@@ -9,6 +9,8 @@ root. Per arm:
   effort     ``method.reasoning_effort`` from the manifest
   n, selected  the episodes the arm scores, and the selection
   SR OSR SPL Table I's metrics over the arm's scored episodes
+  SR Wilson, SR clustered  SR's 95% intervals, Wilson's and the bootstrap
+             that resamples targets (``run_report.sr_interval``)
   no-commit  episodes that committed nothing (Fig. 3a)
   crashed    scored failures
   input k, generated k   per-episode MEAN tokens over every scored episode
@@ -33,8 +35,10 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.run_report import (
     cost,
+    interval_text,
     outcome_counts,
     spl,
+    sr_interval,
 )
 from benchmarks.citynav.paths import load_env
 
@@ -47,6 +51,8 @@ COLUMNS = (
     ("n", "n", "{:>5}"),
     ("selected", "of", "{:>5}"),
     ("SR_pct", "SR%", "{:>5}"),
+    ("SR_wilson", "SR Wilson", "{:>10}"),
+    ("SR_clustered", "SR clustered", "{:>12}"),
     ("OSR_pct", "OSR%", "{:>5}"),
     ("SPL", "SPL", "{:>5}"),
     ("no_commit", "no-commit", "{:>9}"),
@@ -79,7 +85,7 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
         "selected": read.selected,
         "shortfall": read.shortfall,
         "infra": read.stats.infra,
-        **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed",
+        **dict.fromkeys(("SR_pct", "SR_wilson", "SR_clustered", "OSR_pct", "SPL", "no_commit", "crashed",
                          "input_k", "generated_k", "generated_M", "requests", "worker_h")),
     }
     if not scored:
@@ -87,7 +93,10 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
     n = len(scored)
     outcomes = outcome_counts(read.episodes)
     c = cost(read.episodes)
+    ci = sr_interval(read.episodes)
     row.update({
+        "SR_wilson": interval_text(ci["wilson"]),
+        "SR_clustered": interval_text(ci["clustered"]),
         "SR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("SR")) / n, 1),
         "OSR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("OSR")) / n, 1),
         "SPL": round(spl(scored)[0], 3),

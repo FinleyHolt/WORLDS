@@ -2,11 +2,15 @@
 
 Every figure is over the episodes ``rows.load_scored`` scores, from the
 runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
-headline: pre-takeoff aborts and crashes (both scored failures), SR given
-entry, SR by selected-node provenance, the cost block, and what the
-transport, the segmenter and the round deadline cost without failing an
-episode. ``--episodes-of <root>`` reports one run over another run's scored
-episodes.
+headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
+targets) and SR by city, pre-takeoff aborts and crashes (both scored
+failures), SR given entry, SR by selected-node provenance, SR by the
+extensions the Judge used and by the tier that committed, upstream's NE,
+the cost block with the worker hours spent perceiving and the requests
+cancelled before the serve reported their usage (and a baseline's call
+modes), and what the transport, the segmenter and the round deadline cost
+without failing an episode. ``--episodes-of <root>`` reports one run over
+another run's scored episodes.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -16,6 +20,10 @@ Usage:
 from __future__ import annotations
 
 import dataclasses
+import json
+import math
+import random
+import re
 import statistics
 from collections import Counter
 from dataclasses import dataclass
@@ -203,9 +211,15 @@ def outcome_counts(episodes: dict) -> dict[str, int]:
             continue
         if _rows.commits_nothing(a.row):
             out["no_commit"] += 1
-            if not a.metrics.get("steps_taken") and len(a.row.get("visited_xy") or [None]) <= 1:
-                out["aborted"] += 1
+            out["aborted"] += is_preflight_abort(a)
     return out
+
+
+def is_preflight_abort(a) -> bool:
+    """The pre-takeoff abort: no commit, zero steps, and a track that never
+    left the start (:func:`outcome_counts`)."""
+    return (not _rows.is_crashed(a.row) and _rows.commits_nothing(a.row)
+            and not a.metrics.get("steps_taken") and len(a.row.get("visited_xy") or [None]) <= 1)
 
 
 def spl(scored: dict[str, dict]) -> tuple[float, int]:
@@ -327,6 +341,150 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
     ]
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The Wilson score 95% interval on ``k`` successes in ``n``; NaN when ``n`` is 0."""
+    if not n:
+        return (float("nan"), float("nan"))
+    p = k / n
+    centre = p + z * z / (2 * n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return ((centre - half) / (1 + z * z / n), (centre + half) / (1 + z * z / n))
+
+
+#: The clustered bootstrap's resamples and seed: a re-run reproduces the interval.
+_BOOTSTRAP_ITERS, _BOOTSTRAP_SEED = 2000, 12345
+
+
+def sr_interval(episodes: dict) -> dict:
+    """SR's 95% intervals: Wilson's over the episodes, and a percentile
+    bootstrap that resamples TARGETS (one ``map_name`` and ``target_xy``),
+    since episodes that share a target are not independent."""
+    clusters: dict[tuple, list[int]] = {}
+    for a in episodes.values():
+        key = (a.row.get("map_name"), tuple(a.row.get("target_xy") or ()))
+        cell = clusters.setdefault(key, [0, 0])
+        cell[0] += 1
+        cell[1] += bool(a.metrics.get("SR"))
+    ns = [c[0] for c in clusters.values()]
+    ks = [c[1] for c in clusters.values()]
+    m = len(ns)
+    rng = random.Random(_BOOTSTRAP_SEED)
+    srs = []
+    for _ in range(_BOOTSTRAP_ITERS if m else 0):
+        idx = rng.choices(range(m), k=m)
+        srs.append(sum(ks[i] for i in idx) / sum(ns[i] for i in idx))
+    srs.sort()
+    clustered = ([srs[int(0.025 * len(srs))], srs[min(len(srs) - 1, int(0.975 * len(srs)))]]
+                 if srs else [float("nan"), float("nan")])
+    return {"wilson": list(wilson(sum(ks), sum(ns))), "clustered": clustered,
+            "targets": m, "resamples": _BOOTSTRAP_ITERS}
+
+
+def interval_text(lo_hi) -> str:
+    """``lo-hi`` in percent, one decimal."""
+    return f"{100 * lo_hi[0]:.1f}-{100 * lo_hi[1]:.1f}"
+
+
+def by_city(episodes: dict) -> dict[str, dict[str, int]]:
+    """Scored episodes and successes per city, the ``map_name`` before ``_block_``."""
+    out: dict[str, dict[str, int]] = {}
+    for a in episodes.values():
+        city = str(a.row.get("map_name") or "?").split("_block_")[0]
+        cell = out.setdefault(city, {"n": 0, "SR": 0})
+        cell["n"] += 1
+        cell["SR"] += bool(a.metrics.get("SR"))
+    return dict(sorted(out.items()))
+
+
+_PASS = re.compile(r"^extension_(\d+)\.json$")
+
+
+def judge_passes(workdir: Path) -> list[tuple[int, Path]]:
+    """``(n, path)`` per Judge record of the attempt,
+    ``flight/judge/extension_<n>.json``, by ascending ``n`` (the extensions
+    used before that pass)."""
+    found = []
+    for p in (workdir / "flight" / "judge").glob("extension_*.json"):
+        m = _PASS.match(p.name)
+        if m:
+            found.append((int(m.group(1)), p))
+    return sorted(found)
+
+
+def _stratum(out: dict, key: str, a) -> None:
+    cell = out.setdefault(key, {"n": 0, "SR": 0})
+    cell["n"] += 1
+    cell["SR"] += bool(a.metrics.get("SR"))
+
+
+def judge_lines(root: Path, episodes: dict) -> tuple[dict, dict]:
+    """``(extensions, tiers)``: scored episodes and successes by the
+    extensions the Judge used (the highest pass index on disk; ``no pass``
+    without one), and by the tier that committed (the row's ``commit_path``
+    after its last ``:``)."""
+    extensions: dict[str, dict[str, int]] = {}
+    tiers: dict[str, dict[str, int]] = {}
+    for a in episodes.values():
+        passes = judge_passes(root / str(a.row.get("workdir") or ""))
+        _stratum(extensions, str(passes[-1][0]) if passes else "no pass", a)
+        _stratum(tiers, str(a.row.get("commit_path") or "none").rsplit(":", 1)[-1], a)
+    ordered = dict(sorted(extensions.items(), key=lambda kv: (kv[0] == "no pass", kv[0])))
+    return ordered, dict(sorted(tiers.items(), key=lambda kv: (-kv[1]["n"], kv[0])))
+
+
+def strata_text(strata: dict) -> str:
+    """``key: SR k/n (x%)`` per stratum."""
+    return "  ".join(f"{k}: SR {pct(v['SR'], v['n'])}" for k, v in strata.items())
+
+
+def perception(episodes: dict) -> dict:
+    """Worker hours spent perceiving (``metrics.perception_s``: render,
+    segment and fold) against the same episodes' ``wall_s``, and the mean
+    ``metrics.sam_frames``, over the scored episodes whose row carries both."""
+    carry = [a.metrics for a in episodes.values()
+             if isinstance(a.metrics.get("perception_s"), (int, float))
+             and isinstance(a.metrics.get("sam_frames"), (int, float))]
+    return {"episodes": len(carry),
+            "perception_h": sum(float(m["perception_s"]) for m in carry) / 3600.0,
+            "worker_h": sum(float(m.get("wall_s") or 0.0) for m in carry) / 3600.0,
+            "sam_frames_mean": sum(float(m["sam_frames"]) for m in carry) / len(carry) if carry else None}
+
+
+def cancelled(episodes: dict) -> dict[str, int]:
+    """``llm_usage.cancelled`` summed, and the episodes it touched: requests
+    the method gave up on (a culled Reasoner's among them), for which the
+    serve reports no tokens."""
+    counts = [_counter(a, "llm_usage", "cancelled") for a in episodes.values()]
+    return {"total": sum(counts), "episodes": sum(1 for c in counts if c)}
+
+
+def call_modes(root: Path, episodes: dict, policy: str | None) -> dict | None:
+    """A baseline's answered calls by mode, off each attempt's
+    ``<policy>/calls.json`` (``baselines.seam.BaselineHarness.llm_json``);
+    ``None`` for the method, which writes none."""
+    if not policy or policy == "worlds":
+        return None
+    modes: Counter = Counter()
+    landed = 0
+    for a in episodes.values():
+        try:
+            calls = json.loads((root / str(a.row.get("workdir") or "") / policy / "calls.json").read_text())
+        except (OSError, ValueError):
+            continue
+        landed += 1
+        modes.update(str(c.get("mode")) for c in calls if isinstance(c, dict))
+    return {"policy": policy, "modes": dict(sorted(modes.items())), "episodes": landed,
+            "without": len(episodes) - landed}
+
+
+def navigation_error(scored: dict[str, dict]) -> dict:
+    """Upstream's NE (``metrics.NE``, the final pose's distance to the
+    target): mean and median over the scored episodes that carry it."""
+    ne = [float(m["NE"]) for m in scored.values() if isinstance(m.get("NE"), (int, float))]
+    return {"mean": round(sum(ne) / len(ne), 2) if ne else None,
+            "median": float(statistics.median(ne)) if ne else None, "n": len(ne)}
+
+
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers, every figure over ``only`` when given."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
@@ -369,8 +527,15 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "entered_left": joint[(True, False)],
         "never_entered": joint[(False, False)],
         "sr_without_osr": joint[(False, True)],
+        "SR_ci": sr_interval(episodes),
+        "by_city": by_city(episodes),
         "provenance": provenance(episodes),
+        **dict(zip(("judge_extensions", "commit_tiers"), judge_lines(root, episodes))),
+        "NE": navigation_error(scored),
         "cost": dataclasses.asdict(cost(episodes)),
+        "perception": perception(episodes),
+        "cancelled": cancelled(episodes),
+        "call_modes": call_modes(root, episodes, (read.manifest.get("method") or {}).get("policy")),
         "transport_costs": transport_costs(episodes),
     }
 
@@ -396,10 +561,18 @@ def render(r: dict) -> None:
     ring = f"{r['ring_m']:g} m" if r["ring_m"] is not None else "unrecorded"
     print(f"success: the {ring} ring on the drone's final replay pose")
     print(f"SR = {pct(r['SR'], n)}")
+    ci = r["SR_ci"]
+    print(f"SR 95% CI: Wilson {interval_text(ci['wilson'])}%; target-clustered bootstrap "
+          f"{interval_text(ci['clustered'])}% over {ci['targets']} targets "
+          f"({ci['resamples']} resamples)")
+    print("SR by city: " + "  ".join(f"{city} {pct(c['SR'], c['n'])}" for city, c in r["by_city"].items()))
     print(f"OSR = {pct(r['OSR'], n)}")
     print(f"SPL = {r['SPL']:.3f} (mean over {n}; an unsuccessful episode scores 0"
           + (f"; {r['spl_missing']} successes carry no spl_pos and score 0)"
              if r["spl_missing"] else ")"))
+    if r["NE"]["n"]:
+        print(f"NE (final pose to target) mean {r['NE']['mean']:.2f} m, "
+              f"median {r['NE']['median']:.2f} m over {r['NE']['n']}")
     print(f"aborted before takeoff (no commit, never flew; scored as failures) = {r['aborted']}")
     print(f"crashed (scored as failures) = {r['crashed']}")
     print(f"no commitment = {r['no_commit']} "
@@ -412,8 +585,23 @@ def render(r: dict) -> None:
     )
     for line in provenance_lines(r["provenance"]):
         print(line)
+    print(f"Judge extensions used: {strata_text(r['judge_extensions'])}")
+    print(f"commit tier: {strata_text(r['commit_tiers'])}")
     for line in cost_lines(r["cost"]):
         print(line)
+    p = r["perception"]
+    print(f"perception ({p['episodes']} of {n} scored episodes carry it): " + (
+        f"{p['perception_h']:,.1f} of their {p['worker_h']:,.1f} worker h "
+        f"({100 * p['perception_h'] / p['worker_h']:.1f}%); SAM frames per episode mean "
+        f"{p['sam_frames_mean']:,.1f}" if p["episodes"] and p["worker_h"] else "n/a"))
+    print(f"cancelled requests (no usage reported for them) = {r['cancelled']['total']:,} "
+          f"over {r['cancelled']['episodes']:,} episodes")
+    modes = r["call_modes"]
+    if modes is not None:
+        total = sum(modes["modes"].values())
+        print(f"call modes ({modes['policy']}/calls.json, {total:,} calls over "
+              f"{modes['episodes']:,} episodes, {modes['without']:,} episodes without one): "
+              + _rows.histogram_text(modes["modes"]))
     for line in transport_cost_lines(r["transport_costs"]):
         print(line)
 
