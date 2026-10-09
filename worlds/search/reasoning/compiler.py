@@ -383,7 +383,10 @@ class WorldsCompiler:
         if not instruction:
             return _empty_result("no instruction in mission", error_kind="no_instruction")
 
-        turn = self._open_turn(inp, instruction=instruction)
+        turn = self._open_turn(
+            inp, instruction=instruction,
+            n=len(reuse_reasoners) if reuse_reasoners else self.launch_l,
+        )
 
         # Algorithm 1 lines 1–2: Interpret, L Reasoners in parallel.
         interpreted = self._phase_interpret(
@@ -455,16 +458,18 @@ class WorldsCompiler:
         inp: CompilerInput,
         *,
         instruction: str,
+        n: int,
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
-        summaries and the seed base."""
+        summaries and the seed base. ``n`` is the Reasoners the turn runs:
+        L, or on a follow-on turn the live ones it re-arms."""
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
         seed_base = time.time_ns() & 0xFFFFFFFF
         turn = _Turn(
             inp=inp,
             instruction=instruction,
-            n=self.launch_l,
+            n=n,
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
         )

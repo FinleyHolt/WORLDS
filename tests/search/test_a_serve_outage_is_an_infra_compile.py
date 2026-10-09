@@ -165,3 +165,14 @@ def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monk
     assert (result["error_kind"], result["ensemble"]["launch_l"]) == ("no_resolvable_observation", 3)
     assert result["ensemble"]["alive_rids"] == []
     assert "reason" not in result
+
+
+def test_a_follow_on_turn_counts_its_losses_against_the_reasoners_it_rearmed(monkeypatch, closed_port_url, tmp_path):
+    """A follow-on turn re-arms only the live Reasoners, so its infra error
+    counts the lost against those, not against L."""
+    monkeypatch.setattr(compiler_mod, "run_ground_and_ask", lambda interpreted, **kw: _post(closed_port_url))
+    with pytest.raises(CompileInfraError, match="3 of 3 lost the serve"):
+        _compiler(closed_port_url, tmp_path, n=5).compile(
+            _input(), reuse_reasoners={0: object(), 2: object(), 4: object()},
+            reuse_plans={r: dict(_PLAN) for r in (0, 2, 4)}, delta_intel="revised", sam_concept_union=["car"],
+        )
