@@ -106,7 +106,7 @@ def cross_pollinate_evidence(
             )
             out.append(_make_record(
                 cand_fid, qid, q_text, ref_fid, axis, 1.0 if intersect else 0.0,
-                CLASS_VISIBILITY_DEFAULT, ev[:200],
+                CLASS_VISIBILITY_DEFAULT, ev[:200], hit,
             ))
     return out
 
@@ -150,11 +150,13 @@ def _evaluate_spatial(
             candidate_fid, question_id, question_text, referent_fid, "spatial_relation", 0.5,
             min(1.0, max(0.1, 1.0 - distance / SPATIAL_DIST_CEIL_M)),
             f"unparsed relation; referent bearing={bearing:.0f}deg dist={distance:.0f}m"[:200],
+            "unparsed",
         )
     relation = match_text.group(1).lower().replace("-", " ")
     expected_bearing = _REFERENT_BEARING.get(relation)
     if expected_bearing is None:
         match_score = 0.5
+        outcome = "unmapped"
         ev = (
             f"relation={relation!r} unmapped; bearing={bearing:.0f}deg "
             f"dist={distance:.0f}m"
@@ -175,7 +177,7 @@ def _evaluate_spatial(
     visibility = min(1.0, max(0.2, 1.0 - distance / SPATIAL_DIST_CEIL_M))
     return _make_record(
         candidate_fid, question_id, question_text, referent_fid, "spatial_relation",
-        match_score, visibility, ev[:200],
+        match_score, visibility, ev[:200], outcome,
     )
 
 
@@ -188,7 +190,11 @@ def _make_record(
     match_score: float,
     visibility: float,
     evidence_summary: str,
+    outcome: str,
 ) -> dict:
+    """One sweep record. ``outcome`` is what the check found: ``match`` or
+    ``miss`` on the bearing, ``unparsed`` or ``unmapped`` for a relation
+    with no bearing to check, ``sam_class_hit`` or ``sam_class_miss``."""
     return {
         "candidate_fid": candidate_fid,
         "question_id": question_id,
@@ -198,6 +204,7 @@ def _make_record(
         "match_score": max(0.0, min(1.0, float(match_score))),
         "visibility": max(0.0, min(1.0, float(visibility))),
         "evidence_summary": evidence_summary,
+        "outcome": outcome,
     }
 
 

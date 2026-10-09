@@ -52,7 +52,7 @@ def _at(bearing_deg: float, distance_m: float) -> tuple[float, float]:
 def test_a_spatial_claim_scores_by_how_far_off_its_bearing_is(off_by, outcome, score):
     # West of the depot: the depot stands due east (90°) of the candidate.
     rec = _record("Is it west of the depot?", _at(90.0 + off_by, 60.0))
-    assert f"outcome={outcome}" in rec["evidence_summary"]
+    assert f"outcome={outcome}" in rec["evidence_summary"] and rec["outcome"] == outcome
     assert f"expected_bearing=90deg actual={(90.0 + off_by) % 360:.0f}deg" in rec["evidence_summary"]
     assert rec["match_score"] == pytest.approx(score)
     assert rec["visibility"] == pytest.approx(0.5)  # 60 m of the 120 m ceiling
@@ -81,13 +81,14 @@ def test_a_relation_the_compass_cannot_check_is_undecided():
     unparsed = _record("Is the depot red?", _at(10.0, 108.0))
     assert unparsed["match_score"] == 0.5 and unparsed["evidence_summary"].startswith("unparsed relation")
     assert unparsed["visibility"] == pytest.approx(0.1)
+    assert (near["outcome"], unparsed["outcome"]) == ("unmapped", "unparsed")
 
 
 def test_a_spatial_claim_expecting_a_class_is_halved_when_none_covers_the_referent():
     hit = _record("Is it west of the cars?", _at(90.0, 30.0), classes=["car"], covering={"ref": {"car"}})
     assert hit["match_score"] == 1.0 and "expected_classes hit: ['car']" in hit["evidence_summary"]
     miss = _record("Is it west of the cars?", _at(90.0, 30.0), classes=["car"], covering={"ref": {"van"}})
-    assert miss["match_score"] == 0.5
+    assert (miss["match_score"], miss["outcome"]) == (0.5, "match")
     assert "expected_classes=['car'] not present near referent (covering=['van'])" in miss["evidence_summary"]
 
 

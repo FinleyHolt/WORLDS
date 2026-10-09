@@ -7,18 +7,21 @@ the graph (``worlds/search/reasoning/cross_pollinate.py``); each stop's
 In the No-Examiner arm these checks are the only verifier. Over every
 scored episode's stops, in tour order:
 
-  geometric tier   a record's ``match_score`` above 0.5 is a pass, below a
-                   fail, exactly 0.5 neither (a relation without a bearing),
-                   counted over every record and by ``attribute_axis``
+  geometric tier   the sweep's own ``outcome``: a bearing ``match`` or a
+                   ``sam_class_hit`` is a pass, a bearing ``miss`` or a
+                   ``sam_class_miss`` a fail, and a relation it could not
+                   parse or map to a bearing is ``no bearing``, counted over
+                   every record and by ``attribute_axis``
   Examiner tier    on an observation's verdict, each resolved leaf is PASS,
                    FAIL or UNKNOWN as the verdict lists its text
   agreement        per episode and (candidate fid, question id), the last
                    geometric tier against the last Examiner tier, where both
                    exist; ``agree`` counts pass/PASS and fail/FAIL over the
-                   pairs where neither is 0.5 or UNKNOWN
+                   pairs where neither is ``no bearing`` or UNKNOWN
 
 An episode with no stop (an abort, a baseline) contributes nothing; a stop
-record without ``sweep_records`` is refused.
+record without ``sweep_records``, or with one that carries no ``outcome``,
+is refused.
 
 Usage:
   python -m benchmarks.citynav.analysis.verification <root> [<root> ...] [--episodes-of <root>]
@@ -34,7 +37,8 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.paths import load_env
 
-GEOMETRIC = ("pass", "fail", "0.5")
+GEOMETRIC = ("pass", "fail", "no bearing")
+_TIER = {"match": "pass", "sam_class_hit": "pass", "miss": "fail", "sam_class_miss": "fail"}
 EXAMINER = ("PASS", "FAIL", "UNKNOWN")
 
 
@@ -48,8 +52,8 @@ def stop_rounds(workdir: Path) -> Iterator[dict]:
             raise SystemExit(f"{path}: unreadable stop record ({exc}); refusing") from exc
 
 
-def geometric_tier(match_score: float) -> str:
-    return "pass" if match_score > 0.5 else "fail" if match_score < 0.5 else "0.5"
+def geometric_tier(outcome: str) -> str:
+    return _TIER.get(outcome, "no bearing")
 
 
 def examiner_tiers(verdict: dict) -> dict[str, str]:
@@ -75,11 +79,12 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
         n_stops = 0
         for stop in stop_rounds(root / (a.row.get("workdir") or "")):
             n_stops += 1
-            if not isinstance(stop.get("sweep_records"), list):
+            if not (isinstance(stop.get("sweep_records"), list)
+                    and all("outcome" in r for r in stop["sweep_records"])):
                 raise SystemExit(f"{root}: {eid} has a stop record without sweep_records; "
                                  "its geometric checks were not recorded. Refusing")
             for r in stop["sweep_records"]:
-                tier = geometric_tier(float(r["match_score"]))
+                tier = geometric_tier(str(r["outcome"]))
                 geometric[tier] += 1
                 by_axis.setdefault(str(r["attribute_axis"]), Counter())[tier] += 1
                 geo_last[(str(r["candidate_fid"]), str(r["question_id"]))] = tier
@@ -122,9 +127,9 @@ def render(r: dict) -> None:
         print(f"  {axis}: {_rates(counts)}")
     print(f"paired with an Examiner tier: {r['paired']}")
     if r["paired"]:
-        print(f"{'':>6} " + " ".join(f"{e:>8}" for e in EXAMINER))
+        print(f"{'':>10} " + " ".join(f"{e:>8}" for e in EXAMINER))
         for g in GEOMETRIC:
-            print(f"{g:>6} " + " ".join(f"{r['contingency'][g][e]:>8}" for e in EXAMINER))
+            print(f"{g:>10} " + " ".join(f"{r['contingency'][g][e]:>8}" for e in EXAMINER))
     a = r["agreement"]
     print(f"agreement where both decide: {_rows.pct(a['agree'], a['n'])}")
 
