@@ -465,16 +465,9 @@ def _stop_to_dict(stop: TourStop) -> dict:
     return out
 
 
-def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) -> dict:
-    """Serialise one kept Reasoner's plan for ``tour.json``: its
-    observations and question forest, labelled with the Interpret plan's
-    ``target_noun`` (the ``ReasonerPlan`` does not carry it)."""
-    return {
-        "rid": int(plan.rid),
-        "target_noun": target_noun,
-        "observations": [{"observation": _observation_to_dict(obs)} for obs in plan.observations],
-        "questions": [dict(n) for n in plan.questions if isinstance(n, dict)],
-    }
+def reasoner_plan_to_dict(plan: ReasonerPlan) -> dict:
+    """One kept Reasoner's observations, for ``tour.json``."""
+    return {"observations": [{"observation": _observation_to_dict(obs)} for obs in plan.observations]}
 
 
 def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:

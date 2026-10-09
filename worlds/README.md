@@ -384,7 +384,7 @@ directory beneath it.
 | `episodes.jsonl` | `benchmarks/citynav/run/record.py::write_attempt` | one row per attempt |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/race.json` | the same | the turn's Interpret and Ground-and-Ask races: the Reasoners each kept and cancelled, the order they finished in, and why it ended |
-| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json`, with each kept Reasoner's plan |
+| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json`, with each kept Reasoner's observations |
 | `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts, the graph checks its sweep added (`sweep_records`: candidate, question, axis and `outcome`), and every Reasoner's reply |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/adjudication.py` (path and stamp from `commit_decision.py`) | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |

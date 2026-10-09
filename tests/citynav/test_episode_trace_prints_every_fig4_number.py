@@ -18,7 +18,7 @@ NEAR, FAR = (0.0, 97.6), (0.0, 170.8)
 
 def _turn(workdir, n, fids, stops):
     write_json(workdir / "compile" / f"turn_{n:04d}" / "tour.json", {
-        "per_reasoner_plans": [{"rid": 0, "observations": [{"observation": {"target_fid": f}} for f in fids]}],
+        "per_reasoner_plans": [{"observations": [{"observation": {"target_fid": f}} for f in fids]}],
         "stops": [{"stop_id": f"stop_{i:03d}"} for i in range(stops)],
     })
 

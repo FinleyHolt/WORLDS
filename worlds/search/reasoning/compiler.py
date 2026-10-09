@@ -805,14 +805,10 @@ class WorldsCompiler:
         )
         start_xy_for_tour = (float(inp.robot_pose.x), float(inp.robot_pose.y))
 
-        # The alive records, each with its Interpret plan.
+        # The alive records.
         alive_rid_set = set(alive_rids)
         valid_finalized = [h for h in finalized if int(h.get("reasoner_id", -1)) in alive_rid_set]
         plans = plans_from_tour_plans(finalized=valid_finalized)
-        target_nouns_by_plan = [
-            tn if isinstance(tn := h["_interpret_plan"].get("target_noun"), str) else None
-            for h in valid_finalized
-        ]
         tour_stops = synthesize_tour(
             plans=plans,
             runtime_graph=inp.graph,
@@ -822,10 +818,7 @@ class WorldsCompiler:
             altitude_m=float(inp.start_altitude_m),
             ortho_ground_z_m=inp.ortho_ground_z_m,
         )
-        per_reasoner_plans = [
-            reasoner_plan_to_dict(plan, target_noun=target_noun)
-            for plan, target_noun in zip(plans, target_nouns_by_plan, strict=True)
-        ]
+        per_reasoner_plans = [reasoner_plan_to_dict(plan) for plan in plans]
         turn.workdir.write_tour(
             tour_stops,
             header={
