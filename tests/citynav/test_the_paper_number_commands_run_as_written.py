@@ -102,4 +102,4 @@ def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsy
         for name in names:
             assert name in previous, f"{command}: prints no {name!r}"
         ran += 1
-    assert ran == 18
+    assert ran == 19

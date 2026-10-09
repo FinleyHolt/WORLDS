@@ -210,9 +210,15 @@ def outcome_counts(episodes: dict) -> dict[str, int]:
             continue
         if _rows.commits_nothing(a.row):
             out["no_commit"] += 1
-            if not a.metrics.get("steps_taken") and len(a.row.get("visited_xy") or [None]) <= 1:
-                out["aborted"] += 1
+            out["aborted"] += is_preflight_abort(a)
     return out
+
+
+def is_preflight_abort(a) -> bool:
+    """The pre-takeoff abort: no commit, zero steps, and a track that never
+    left the start (:func:`outcome_counts`)."""
+    return (not _rows.is_crashed(a.row) and _rows.commits_nothing(a.row)
+            and not a.metrics.get("steps_taken") and len(a.row.get("visited_xy") or [None]) <= 1)
 
 
 def spl(scored: dict[str, dict]) -> tuple[float, int]:

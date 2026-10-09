@@ -109,15 +109,21 @@ def last_judge_pass(workdir: Path) -> dict | None:
     return record if "alive_reasoner_candidates" in record else None
 
 
-def coverage(record: dict, row: dict, tiles: Path, radius: float) -> str:
-    """``covered``, ``uncovered`` or ``unresolved`` for one episode's Judge pass."""
-    fids = {
+def ranked_fids(by_reasoner: dict) -> set[str]:
+    """Every fid any Reasoner's ranked candidate list names."""
+    return {
         str(c["target_fid"])
-        for ranked in (record.get("alive_reasoner_candidates") or {}).values()
+        for ranked in (by_reasoner or {}).values()
         for c in ranked or []
-        if c.get("target_fid")
+        if isinstance(c, dict) and c.get("target_fid")
     }
-    logged = record.get("candidate_world_xy") or {}
+
+
+def ring_hit(fids: set[str], logged: dict, row: dict, tiles: Path, radius: float) -> str:
+    """``covered`` when any of ``fids`` lies inside the target's ring,
+    placed from ``logged`` (a Judge record's ``candidate_world_xy``) or,
+    for a prior fid, the bake; else ``unresolved`` when one cannot be
+    placed, else ``uncovered``."""
     target = row["target_xy"]
     unplaced = False
     for fid in sorted(fids):
@@ -127,6 +133,31 @@ def coverage(record: dict, row: dict, tiles: Path, radius: float) -> str:
         elif math.dist(xy, target) <= radius:
             return "covered"
     return "unresolved" if unplaced else "uncovered"
+
+
+def coverage(record: dict, row: dict, tiles: Path, radius: float) -> str:
+    """``covered``, ``uncovered`` or ``unresolved`` for one episode's Judge pass."""
+    return ring_hit(ranked_fids(record.get("alive_reasoner_candidates")),
+                    record.get("candidate_world_xy") or {}, row, tiles, radius)
+
+
+def preflight_rankings(workdir: Path) -> dict[int, list[dict]]:
+    """Each retained Reasoner's pre-flight ranking, as the Judge reads one
+    (``adjudication._preflight_candidates_to_dicts``), off the first compile
+    turn's ``finalized/r<i>.json``; a culled or failed Reasoner's record is
+    left out (``compiler._is_alive_finalized``)."""
+    from worlds.search.adjudication import _own_target_noun, _preflight_candidates_to_dicts
+    from worlds.search.reasoning.compiler import _is_alive_finalized
+
+    out: dict[int, list[dict]] = {}
+    for path in sorted((workdir / "compile" / "turn_0000" / "finalized").glob("r*.json")):
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and isinstance(rec.get("reasoner_id"), int) and _is_alive_finalized(rec):
+            out[rec["reasoner_id"]] = _preflight_candidates_to_dicts(rec, _own_target_noun(rec, ""))
+    return out
 
 
 def read_arm(scored: _rows.Scored) -> dict[str, tuple[dict, dict, dict]]:
