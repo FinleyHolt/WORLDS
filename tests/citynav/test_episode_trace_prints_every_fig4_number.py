@@ -37,7 +37,9 @@ def root(tmp_path):
     finalized(w, 1, ["far_0"])
     finalized(w, 2, ["near_0"])
     finalized(w, 3, ["far_0"], dropped=True)
-    write_json(w / "compile" / "turn_0000" / "race.json", {"ground_and_ask": {"n_launch": 4}})
+    # One Interpret failed: five launched, four went on to Ground and Ask.
+    write_json(w / "compile" / "turn_0000" / "race.json",
+               {"interpret": {"n_launch": 5}, "ground_and_ask": {"n_launch": 4}})
     _turn(w, 0, ["near_0", "far_0", "roads_0"], 2)
     _turn(w, 1, ["near_0"], 1)
     write_json(w / "compile" / "turn_0000" / "stop_000" / "stop_round.json", {"observations_with_verdicts": [
@@ -54,7 +56,7 @@ def root(tmp_path):
 def test_every_number_of_the_trace(root, capsys):
     t = episode_trace.trace(root, "e", root / "no_bake")
     assert t["preflight"] == {
-        "launched": 4, "retained": [0, 1, 2], "votes": {"near_0": 2, "far_0": 1},
+        "launched": 5, "retained": [0, 1, 2], "votes": {"near_0": 2, "far_0": 1},
         "rankings": {"0": ["near_0", "far_0"], "1": ["far_0"], "2": ["near_0"]},
     }
     assert t["tours"] == [{"turn": 0, "objects": 3, "stops": 2}, {"turn": 1, "objects": 1, "stops": 1}]
@@ -75,7 +77,7 @@ def test_every_number_of_the_trace(root, capsys):
 
     assert episode_trace.main([str(root), "e", "--tiles", str(root / "no_bake")]) == 0
     out = capsys.readouterr().out
-    assert "pre-flight votes (rank 0 of 3 retained of 4 launched): near_0=2, far_0=1" in out
+    assert "pre-flight votes (rank 0 of 3 retained of 5 launched): near_0=2, far_0=1" in out
     assert "near_0 (2.4 m)" in out and "far_0 (70.8 m)" in out
     assert "Judge pass 2: submit_final_target near_0 (2.4 m)" in out
     assert "Examiner at turn 0 stop_000: near_0 PASS 1 FAIL 0 UNKNOWN 1 (confidence 0.80)" in out
