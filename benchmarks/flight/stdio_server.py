@@ -8,7 +8,7 @@ newline-delimited JSON:
     in   {"cmd": "start", "instruction": ..., "map": ..., "start_xy": [x, y],
           "heading_deg": ..., "episode_id": ..., "target_xy": [x, y] | null}
     in   {"cmd": "tasking", "text": ..., "pose": {x, y, z, heading_deg}}
-    in   {"cmd": "at_stop", "stop_id": ..., "pose": {...}, "frame": "<path.jpg>" | "frame_b64": "<base64>" | null,
+    in   {"cmd": "at_stop", "stop_id": ..., "pose": {...}, "frame": "<path.jpg>" | "frame_b64": "<base64>" | null (the ortho at the pose is observed, as the twin observes),
           "frame_corners_xy": [[x, y], [x, y], [x, y], [x, y]] | null}   the frame's ground footprint [FL, FR, BR, BL], when the caller posed it
     in   {"cmd": "end", "reason": ..., "pose": {...} | null}   "abort" skips the forced Judge
     in   {"cmd": "shutdown"}
