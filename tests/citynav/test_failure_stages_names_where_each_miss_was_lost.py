@@ -26,10 +26,11 @@ from tests.citynav.synthetic_run import episode, finalized, finish_run, judge_pa
 NEAR, FAR = (0.0, 95.0), (0.0, 300.0)
 
 
-def _trajectory(workdir, descent_xy, *, walk_steps: int = 40) -> None:
+def _trajectory(workdir, descent_xy, *, walk_steps: int = 40, n_steps: int | None = None) -> None:
+    n_steps = max(60, walk_steps) if n_steps is None else n_steps
     write_json(workdir / "run" / "compliant_trajectory.json", {
-        "descent_xy": descent_xy, "max_steps": 200, "n_steps": max(60, walk_steps), "walk_steps": walk_steps,
-        "leg_end_poses": [], "commit_reached": descent_xy is not None and walk_steps < 200})
+        "descent_xy": descent_xy, "max_steps": 200, "n_steps": n_steps, "walk_steps": walk_steps,
+        "leg_end_poses": [], "commit_reached": descent_xy is not None and n_steps < 200})
 
 
 def test_each_episode_lands_in_one_stage(tmp_path, capsys):
@@ -39,6 +40,8 @@ def test_each_episode_lands_in_one_stage(tmp_path, capsys):
     _trajectory(episode(tmp_path, "nav", sr=0, sr_pred=1), [0.0, 95.0])
     _trajectory(episode(tmp_path, "late", sr=0, sr_pred=1), None)
     _trajectory(episode(tmp_path, "walked_out", sr=0, sr_pred=1), [0.0, 95.0], walk_steps=200)
+    # The walk ended inside the budget; the commit leg spent the rest of it.
+    _trajectory(episode(tmp_path, "leg_out", sr=0, sr_pred=1), [0.0, 95.0], walk_steps=150, n_steps=200)
     episode(tmp_path, "flown_leg", sr=0, sr_pred=1, metrics={"ended_by": "commit"})
     episode(tmp_path, "forced_at_end", sr=0, sr_pred=1, metrics={"ended_by": "unimaged"})
 
@@ -68,15 +71,16 @@ def test_each_episode_lands_in_one_stage(tmp_path, capsys):
 
     (r,) = failure_stages.read_roots([tmp_path], tiles=tmp_path / "no_bake")
     assert r["stages"] == {
-        "success": 1, "crashed": 1, "preflight_abort": 1, "navigation": 2, "commit_after_motion": 2,
+        "success": 1, "crashed": 1, "preflight_abort": 1, "navigation": 3, "commit_after_motion": 2,
         "budget_before_transit": 1, "judge_mis_selection": 1, "lost_in_sweep": 1, "ground_miss": 1,
         "unresolved": 1, "no_judge_record": 1,
     }
     assert (r["by_episode"]["miss"], r["by_episode"]["walked_out"]) == ("ground_miss", "budget_before_transit")
+    assert r["by_episode"]["leg_out"] == "navigation"
 
     assert failure_stages.main([str(tmp_path), "--tiles", str(tmp_path / "no_bake")]) == 0
     out = capsys.readouterr().out
-    assert "ground miss" in out and "budget before transit" in out and "1/13 (7.7%)" in out
+    assert "ground miss" in out and "budget before transit" in out and "1/14 (7.1%)" in out
 
 
 def test_a_bench_miss_inside_the_ring_with_no_replay_record_is_refused(tmp_path):
