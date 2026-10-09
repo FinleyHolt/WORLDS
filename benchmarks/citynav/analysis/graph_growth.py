@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How the runtime graph grows over the sweep, per arm.
 
-Every scored episode counts. Its row's ``metrics.detected_nodes`` is the
+Every scored episode but a crash counts. Its row's ``metrics.detected_nodes`` is the
 detected nodes in the graph at the episode's end; its
 ``metrics.detected_nodes_by_stop`` lists the count after each fold, in fold
 order. An episode that folded no frame (a pre-flight abort, a baseline)
@@ -11,7 +11,7 @@ no graph, so a crash is left out of both and counted apart.
   by stop        at stop index i, the mean count over the episodes that
                  folded at least i + 1 frames, and how many those are
   at the end     the mean, median and maximum count over every scored
-                 episode, the histogram (count -> episodes), and the
+                 episode but the crashes, the histogram (count -> episodes), and the
                  detected nodes by class over those episodes, read off each
                  attempt's ``run/graph.json`` (``{fid: [x, y, class]}``)
 
