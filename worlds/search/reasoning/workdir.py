@@ -5,8 +5,8 @@
   race.json             the Interpret and Ground-and-Ask race summaries
   tour.json             the synthesized tour (``tour_synth.write_tour_json``)
 
-``worlds.search.feature_tour`` reads ``tour.json``; ``SearchLoop.restore_from_workdir``
-reads it and ``finalized/*.json``. Live agents are never serialized.
+``worlds.search.feature_tour`` reads ``tour.json``. Live agents and the
+in-memory Interpret plans (underscore keys) are never serialized.
 """
 
 from __future__ import annotations

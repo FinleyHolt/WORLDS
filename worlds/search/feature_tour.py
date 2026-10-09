@@ -54,16 +54,10 @@ class FeatureTour:
         return cls(viewpoints=[])
 
     @classmethod
-    def from_tour_json(cls, workdir: Path | str, turn: int | None = None) -> "FeatureTour":
-        """The stops of ``<workdir>/compile/turn_NNNN/tour.json``, that
-        ``turn``'s or else the latest one with stops; empty when none has."""
-        compile_dir = Path(workdir) / "compile"
-        turn_dirs = (
-            sorted(compile_dir.glob("turn_*"), reverse=True)
-            if turn is None
-            else [compile_dir / f"turn_{turn:04d}"]
-        )
-        for turn_dir in turn_dirs:
+    def from_tour_json(cls, workdir: Path | str) -> "FeatureTour":
+        """The stops of the latest ``<workdir>/compile/turn_NNNN/tour.json``
+        with stops; empty when none has."""
+        for turn_dir in sorted((Path(workdir) / "compile").glob("turn_*"), reverse=True):
             tour_path = turn_dir / "tour.json"
             if not tour_path.is_file():
                 continue

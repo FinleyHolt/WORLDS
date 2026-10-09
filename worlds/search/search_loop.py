@@ -10,8 +10,7 @@ stands in the world):
 
   lines 1-5    ``update_compile`` (``delta=True`` on a follow-on turn) runs the compile
                (``reasoning/compiler.py``) and arms the kept Reasoners for
-               the stops (``compile_turn.py``); ``restore_from_workdir``
-               arms them from a recorded compile instead (``resume.py``).
+               the stops (``compile_turn.py``).
   line 8       ``update_perception`` folds a stop's detections into the
                graph and keeps its frame and masks (``perception_fold.py``).
   lines 9-10   ``advance_at_stop_prep`` grades the stop: the Examiner on its
@@ -43,7 +42,6 @@ from worlds.search import (
     examination,
     examiner_marks,
     perception_fold,
-    resume,
     stop_round,
 )
 from worlds.search.loop_state import (
@@ -182,7 +180,7 @@ class SearchLoop:
 
     # ------------------------------------------------------------------ #
     # Algorithm 1 lines 1-5: the compile, and the Reasoners it arms
-    # (compile_turn.py, resume.py)
+    # (compile_turn.py)
     # ------------------------------------------------------------------ #
 
     def should_compile(self, instruction: str) -> bool:
@@ -251,27 +249,6 @@ class SearchLoop:
                 self._sam_concept_setter(self.state.sam_concepts)
             compile_turn.arm_reasoners(self.state, result, instruction=instruction, turn=step_idx)
         return result
-
-    def restore_from_workdir(
-        self,
-        src_workdir: "Path | str",
-        *,
-        instruction: str,
-    ) -> dict:
-        """Arm the Reasoners from a prior run's recorded compile instead of
-        compiling again (:func:`resume.restore_from_workdir`). Call after
-        :meth:`start`."""
-        if self._state is None:
-            raise RuntimeError("SearchLoop.start must be called before restore.")
-        return resume.restore_from_workdir(
-            self._state,
-            self._lock,
-            src_workdir,
-            instruction=instruction,
-            endpoint=self._compiler,
-            examiner_enabled=self._cfg.examiner_enabled,
-            sam_concept_setter=self._sam_concept_setter,
-        )
 
     # ------------------------------------------------------------------ #
     # Algorithm 1 line 8: a stop's perception into the graph

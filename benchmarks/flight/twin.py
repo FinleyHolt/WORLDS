@@ -40,7 +40,6 @@ not carry: ``pip install 'mcap>=1.1' 'pyproj>=3.6'``.
 from __future__ import annotations
 
 import argparse
-import functools
 import json
 import logging
 import math
@@ -109,13 +108,9 @@ def fly_one(
     max_offset_m: float = MAX_OFFSET_M,
     speed_mps: float,
     hold_s: float,
-    resume_from: str | None = None,
 ) -> dict:
-    """Fly one mission to its row: start, legs, stops, revisions, commit.
-    ``resume_from`` restores a prior run's compile (:meth:`FlightHarness.resume`)."""
-    open_mission = harness.start if resume_from is None else functools.partial(
-        harness.resume, resume_from)
-    tour: Tour = open_mission(
+    """Fly one mission to its row: start, legs, stops, revisions, commit."""
+    tour: Tour = harness.start(
         instruction=entry["instruction"], map_name=entry["map"],
         start_xy=tuple(entry["start_xy"]), episode_id=entry.get("episode_id"),
         target_xy=tuple(entry["target_xy"]) if entry.get("target_xy") else None,
@@ -207,15 +202,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="the map's ortho over the bake's bounds, each served frame is registered on")
     ap.add_argument("--max-offset", type=float, default=MAX_OFFSET_M,
                     help="metres from a stop to where the nearest recorded frame looked, past which the stop is unimaged")
-    ap.add_argument("--resume-from", default=None,
-                    help="a prior mission's workdir: restore its compile instead of making one (with --mission or --instruction)")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")
     ap.add_argument("--hold", type=float, default=3.0, help="settle at each stop, s")
     args = ap.parse_args(argv)
     if args.recording and not (args.boresight and args.ortho):
         ap.error("--recording needs the sortie's --boresight and the map's --ortho")
-    if args.resume_from and not (args.mission or args.instruction):
-        ap.error("--resume-from restores one mission's compile: name it with --mission or --instruction")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
     out_root = Path(args.out_root) if args.out_root else (
         REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(args.set).stem}"
@@ -234,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             row = fly_one(harness, entry, taskings=[(args.tasking_at, text)] if text else [], frames=frames,
                           max_offset_m=args.max_offset, speed_mps=args.speed,
-                          hold_s=args.hold, resume_from=args.resume_from)
+                          hold_s=args.hold)
         except BlockAssetError as exc:
             print(unloadable_block_line(exc), file=sys.stderr)
             return 1

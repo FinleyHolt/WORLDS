@@ -3,8 +3,7 @@
 The keep-first-M race keeps the first M valid plans and cancels the rest; a
 straggler whose last call had already returned when the cull landed still
 finishes its worker. The finalized records are written once, after the race,
-so the straggler's late plan never overwrites its culled record
-(``test_resume_from_workdir.py`` re-arms only the kept ones). Beside them,
+so the straggler's late plan never overwrites its culled record. Beside them,
 ``race.json`` records each race of the turn: the Reasoners it kept and
 cancelled, the order they finished in, and why it ended.
 """

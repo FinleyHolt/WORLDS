@@ -15,9 +15,8 @@ returning one mask over the red pixels it finds, encoded with
 ``worlds.util.mask_codec``.
 
 Beside the two servers, what a test needs to put a ``SearchLoop`` where the
-runner leaves it without running the runner: a compile on disk as the
-compiler writes it (:func:`write_compile`, which
-``SearchLoop.restore_from_workdir`` arms the Reasoners from), a stop's
+runner leaves it without running the runner: the Reasoners a compile
+arms (:func:`arm_compiled`), a stop's
 frame segmented and projected through the segmenter's own ortho geometry
 (:func:`segment_stop`, :func:`perceive_stop`), a stop graded through the
 loop's own prep, rounds and finalize (:func:`grade_stop`), and what the
@@ -570,21 +569,44 @@ def reasoner_record(
     }
 
 
-def write_compile(workdir, instruction: str, records: list[dict]) -> Path:
-    """``compile/turn_0000/`` under ``workdir`` as a compile turn leaves it,
-    written by the compiler's own workdir writer: one
-    ``finalized/r<rid>.json`` per record and ``tour.json`` naming the
-    instruction and the records' concept union. ``SearchLoop.restore_from_workdir``
-    arms the Reasoners from it, as a resumed flight does. Returns ``workdir``."""
+def arm_compiled(loop, instruction: str, records: list[dict]) -> None:
+    """Arm ``loop`` as a compile of ``instruction`` that kept ``records``
+    leaves it: the records' concept union on the state and the segmenter,
+    one Reasoner per record a compile keeps (``compiler._is_alive_finalized``)
+    seeded with the instruction and the union in place of its planning
+    round's transcript, the target noun, and the instruction compiled."""
+    from worlds.search.compile_turn import arm, record_target
+    from worlds.search.reasoning.compiler import _is_alive_finalized
     from worlds.search.reasoning.concept_union import concept_union
-    from worlds.search.reasoning.workdir import CompileWorkdir
+    from worlds.search.reasoning.reasoner_agent import Reasoner
 
-    out = CompileWorkdir(Path(workdir), 0)
-    for rec in records:
-        out.write_one_finalized(dict(rec))
-    out.write_tour([], header={"turn": 0, "operator_text": instruction,
-                               "sam_concepts_union": concept_union([rec["parse_tree"] for rec in records])})
-    return Path(workdir)
+    union = concept_union([rec["parse_tree"] for rec in records])
+    kept = {int(rec["reasoner_id"]): json.loads(json.dumps(rec)) for rec in records if _is_alive_finalized(rec)}
+    endpoint, s = loop._compiler, loop.state
+    lineup = {}
+    for rid, rec in kept.items():
+        reasoner = Reasoner(vllm_url=endpoint.vllm_url, model=endpoint.model, api_key=endpoint.api_key,
+                            seed=rec.get("seed"), reasoner_index=rid,
+                            sensor_description=endpoint.sensor_description,
+                            examiner_enabled=loop._cfg.examiner_enabled)
+        reasoner.append_user(
+            "RESUMED MISSION CONTEXT -- you already completed the "
+            "pre-takeoff planning round of this search. Continue from "
+            "here: the drone is now flying the tour you planned, and each "
+            "following packet is one stop.\n\n"
+            "--- Operator instruction ---\n"
+            f"{instruction.strip()}\n\n"
+            "--- The concept union the segmenter is prompted with ---\n"
+            f"sam_concepts: {', '.join(union)}"
+        )
+        lineup[rid] = (reasoner, rec)
+    with loop._lock:
+        s.last_intel_text, s.sam_concepts, s.compile_seq = instruction, list(union), max(int(s.compile_seq), 1)
+        arm(s, lineup, alive_rids=set(kept))
+        if kept:
+            record_target(s, kept[min(kept)].get("receipt"))
+    if loop._sam_concept_setter is not None:
+        loop._sam_concept_setter(list(union))
 
 
 # ---------------------------------------------------------------------------

@@ -3,8 +3,8 @@
 ``state.last_target_noun`` is one Reasoner's noun. A Reasoner that recorded
 no ranking is served to the Judge at the binding its own Interpret plan
 names as the target, and the ``preflight_binding`` tier walks that binding
-first, whatever noun another Reasoner chose. The record is read as a
-resumed flight reads it: written to the compile workdir and read back.
+first, whatever noun another Reasoner chose. The record is written to the
+compile workdir and read back.
 """
 
 from __future__ import annotations

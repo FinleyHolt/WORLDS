@@ -72,7 +72,7 @@ log = logging.getLogger(__name__)
 
 def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
     """The parse-tree fields of an Interpret plan that a compile's records
-    carry (read by the concept union, ``worlds.search.resume`` and the log).
+    carry (read by the concept union and the log).
     """
     return {
         "target_noun": interpret_plan.get("target_noun") or "",
@@ -115,7 +115,7 @@ def _finalize_reasoner(
 def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan (it
     raised, or had no Interpret); the broken filter drops it. Its parse
-    tree stays, so resume's concept union is the fresh compile's."""
+    tree stays."""
     return {
         "reasoner_id": rid,
         "seed": h.get("seed"),
@@ -198,7 +198,7 @@ def run_ground_and_ask(
     finalized["tour_plan_observations"] = observations
     finalized["questions"] = list(questions)
     finalized["_persistent_reasoner"] = reasoner
-    finalized["interpret_plan"] = dict(interpreted.plan)
+    finalized["_interpret_plan"] = dict(interpreted.plan)
     if dropped is None:
         return finalized, None
     finalized["dropped"] = True
@@ -810,7 +810,7 @@ class WorldsCompiler:
         valid_finalized = [h for h in finalized if int(h.get("reasoner_id", -1)) in alive_rid_set]
         plans = plans_from_tour_plans(finalized=valid_finalized)
         target_nouns_by_plan = [
-            tn if isinstance(tn := h["interpret_plan"].get("target_noun"), str) else None
+            tn if isinstance(tn := h["_interpret_plan"].get("target_noun"), str) else None
             for h in valid_finalized
         ]
         tour_stops = synthesize_tour(
@@ -829,8 +829,6 @@ class WorldsCompiler:
         turn.workdir.write_tour(
             tour_stops,
             header={
-                "operator_text": turn.instruction,
-                "sam_concepts_union": result["sam_concepts_union"],
                 "per_reasoner_plans": per_reasoner_plans,
             },
         )

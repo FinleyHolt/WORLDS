@@ -207,7 +207,7 @@ identifiers older than the paper's names.
 | a stop's round, from the loop's side | `pair_with_verdicts`, `reasoner_round` (the stop packet's inputs, the round, its undo), `finalize_stop` (the rankings, the stop's records) | `worlds/search/stop_round.py` |
 | Judge; its fallback ladder | `run_judge`; `SearchLoop.judge_tour_end` and the `commit_path` tiers (§4) | `worlds/search/reasoning/judge.py`, `worlds/search/adjudication.py` |
 | the per-episode loop; its state | `SearchLoop`; `_State`, `SearchLoopConfig`, `StopPrep`, `StopPerception` | `worlds/search/search_loop.py`, `worlds/search/loop_state.py` |
-| arming the Reasoners for the stops; from a recorded compile | `arm_reasoners`; `restore_from_workdir` | `worlds/search/compile_turn.py`; `worlds/search/resume.py` |
+| arming the Reasoners for the stops | `arm_reasoners` | `worlds/search/compile_turn.py` |
 | context compaction | `compact.reasoner_budget`, `compact.examiner_budget`, `budget_for` | `worlds/search/llm/compactor.py` |
 | contract κ; budget B | `crop_observation`, `snap_to_actions`, `replay._Replay`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
 | scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `finish_episode`, `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `run/finish.py`, `benchmarks/citynav/scoring.py` |
@@ -382,9 +382,9 @@ directory beneath it.
 | --- | --- | --- |
 | `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity ([what it records](../benchmarks/citynav/analysis/README.md#provenance)) |
 | `episodes.jsonl` | `benchmarks/citynav/run/record.py::write_attempt` | one row per attempt |
-| `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, Interpret plan, receipt, question forest, and tour-plan observations |
+| `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/race.json` | the same | the turn's Interpret and Ground-and-Ask races: the Reasoners each kept and cancelled, the order they finished in, and why it ended |
-| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json`, with the instruction and the concept union the turn compiled with, which `worlds/search/resume.py` restores |
+| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json`, with each kept Reasoner's plan |
 | `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts and every Reasoner's reply |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/adjudication.py` (path and stamp from `commit_decision.py`) | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
@@ -440,7 +440,7 @@ policy seam of §7 is untouched.
 
 | Part | Where |
 | --- | --- |
-| The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`; `resume` reuses a recorded compile) |
+| The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`) |
 | The observation from a camera frame: the sensor's ground rectangle as the projection corners, or a posed frame rectified north-up by the perspective its four ground corners give | `worlds/perception/frame_observation.py::live_observation` |
 | Another process as the vehicle (the aircraft's ground station): line-JSON on stdin/stdout | `benchmarks/flight/stdio_server.py` |
 | The twin: a kinematic vehicle over the ortho, a revision landing mid-leg | `benchmarks/flight/twin.py` |

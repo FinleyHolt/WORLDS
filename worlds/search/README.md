@@ -11,7 +11,6 @@ Open first:
   paper's Algorithm 1 to the module that holds it:
   - `compile_turn.py`: the pre-flight compile from the loop's side
     (`update_compile`): the compiler's input and the Reasoners it arms;
-    `resume.py` arms them from a recorded compile instead;
   - `perception_fold.py`: a stop's detections into the graph
     (`update_perception`);
   - `examination.py` and `examiner_marks.py`: a stop's grading, the

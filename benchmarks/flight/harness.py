@@ -144,7 +144,7 @@ class _Mission:
     #: station's retry of a stop that failed after the fold folds nothing.
     folded: tuple[int, int] | None = None
     turns: int = 0
-    #: The last compile turn landed or restored; each compile lands the next.
+    #: The last compile turn landed; each compile lands the next.
     last_turn: int = -1
     #: The turn the tour's stops were read from.
     tour_turn: int = 0
@@ -156,8 +156,7 @@ class _Mission:
 
     @property
     def toured(self) -> bool:
-        """The mission has a tour: a compile produced stops, or a restored
-        turn carried them."""
+        """The mission has a tour: a compile produced stops."""
         return bool(self.feature_tour.viewpoints)
 
 
@@ -211,7 +210,7 @@ class FlightHarness:
         target_xy: tuple[float, float] | None = None,
     ) -> None:
         """Open a mission at the launch pose, up to but not including the
-        compile. :meth:`start` compiles; :meth:`resume` restores one."""
+        compile, which :meth:`start` runs."""
         if self.mission is not None:
             raise RuntimeError(f"mission {self.mission.mission_id} is open; end it first")
         assets, graph = load_block_graph(map_name)
@@ -262,28 +261,6 @@ class FlightHarness:
         except BaseException:
             self._close()
             raise
-        return self.remaining()
-
-    def resume(self, src_workdir: str | Path, **kw) -> Tour:
-        """Open a mission and restore a prior compile's concept union and
-        tour (``compile/turn_<NNNN>/`` under ``src_workdir``) instead of
-        paying for one. The mission writes only into its own workdir; a
-        restore that raises closes it, and no row lands.
-        """
-        src = Path(src_workdir)
-        self._open_mission(**kw)
-        m = self._open()
-        try:
-            summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
-            # The tour is the restored turn's own.
-            m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
-            m.last_turn = m.tour_turn = int(summary["turn"])
-        except BaseException:
-            self._close()
-            raise
-        self._say("resume", f"turn {summary['turn']} from {src.name}: "
-                            f"{len(summary['sam_concepts'])} concept(s), "
-                            f"{len(m.feature_tour.viewpoints)} stop(s)")
         return self.remaining()
 
     def remaining(self) -> Tour:
@@ -540,7 +517,7 @@ class FlightHarness:
         """The mission's row: scored like a bench episode's
         (``finish.score_row``) when the mission names a target, on the track
         the vehicle flew, or as its pre-flight abort (``preflight_abort_rec``)
-        when no tour was compiled or restored; the stops it observed, how
+        when no tour was compiled; the stops it observed, how
         many compiles gave it a tour, and how the mission ended beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))

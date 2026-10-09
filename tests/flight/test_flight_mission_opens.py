@@ -92,8 +92,8 @@ def test_a_start_that_fails_leaves_no_workdir_and_no_log_handler(tmp_path, monke
     assert h.mission is None and logging.getLogger().handlers == handlers
 
 
-def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, stub_block):
-    """A compile that fails on the serve, or a resume refused, closes the
+def test_a_start_that_fails_closes_the_mission(tmp_path, monkeypatch, stub_block):
+    """A compile that fails on the serve closes the
     mission it opened: no row lands, its log handler goes, and the next
     ``start`` opens. Vacuity floor: the failing compile was reached."""
     stub_block()
@@ -111,13 +111,6 @@ def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, 
     assert calls == ["find the car"]
     assert h.mission is None and logging.getLogger().handlers == handlers
 
-    def refused(self, src, *, instruction):
-        raise ValueError("resume refused: other words")
-
-    monkeypatch.setattr(SearchLoop, "restore_from_workdir", refused)
-    with pytest.raises(ValueError, match="resume refused"):
-        h.resume(tmp_path, instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
-    assert h.mission is None and logging.getLogger().handlers == handlers
     assert not (tmp_path / "episodes.jsonl").exists()
 
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
@@ -126,36 +119,26 @@ def test_a_start_or_resume_that_fails_closes_the_mission(tmp_path, monkeypatch, 
     assert h.end("abort")["metrics"]["steps_taken"] == 0
 
 
-@pytest.mark.parametrize("opened_by", ["start", "resume"])
 def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abort(
-        opened_by, tmp_path, monkeypatch, stub_block):
-    """No compile produced a tour, and a restored turn with no stop is no
-    tour either, so nothing flew: as the bench's ``preflight_abort_rec``, no
-    Judge runs and every success key is 0, even for a launch within the
-    ring. The row counts the Reasoners the transport lost in the compile."""
-    from tests.search.test_resume_from_workdir import INSTRUCTION, _plan, _write_turn
-
+        tmp_path, monkeypatch, stub_block):
+    """No compile produced a tour, so nothing flew: as the bench's
+    ``preflight_abort_rec``, no Judge runs and every success key is 0, even
+    for a launch within the ring. The row counts the Reasoners the
+    transport lost in the compile."""
     stub_block()
     monkeypatch.setattr(SearchLoop, "update_compile",
                         lambda self, **kw: {"ensemble": {"alive_rids": [], "lost_to_transport_rids": [1, 4]}})
     judged: list[int] = []
     monkeypatch.setattr(harness, "judge_after_replay", lambda **kw: judged.append(1))
     h = _bare_harness(tmp_path / "out")
-    kw = dict(instruction=INSTRUCTION, map_name="birmingham_block_1", start_xy=(10.0, 20.0),
-              episode_id="m::1#0", target_xy=(15.0, 20.0))
-    if opened_by == "start":
-        tour = h.start(**kw)
-    else:
-        src = tmp_path / "src"
-        _write_turn(src, 0, {0: _plan([("red SUV", "target"), ("car", "anchor")])})
-        h.compiler = SimpleNamespace(workdir=None, vllm_url="u", api_key="", model="m", sensor_description="")
-        tour = h.resume(src, **kw)
+    tour = h.start(instruction="Find my red SUV.", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
+                   episode_id="m::1#0", target_xy=(15.0, 20.0))
     assert tour.stops == []
     m = h.end("no_tour")["metrics"]
     assert judged == []
     assert (m["SR"], m["OSR"], m["spl_pos"], m["steps_taken"]) == (0, 0, 0.0, 0)
     assert (m["ended_by"], m["turns"]) == ("no_tour", 0)
-    assert m["reasoners_lost_to_transport"] == (2 if opened_by == "start" else 0)
+    assert m["reasoners_lost_to_transport"] == 2
 
 
 class _ScriptedCompiler:
@@ -201,20 +184,6 @@ def test_each_compile_lands_its_own_turn(tmp_path, stub_block):
     assert texts == ["find the car", "the car is red", "the car is a red SUV"]
     assert (tour.turn, [s.stop_id for s in tour.stops]) == (2, ["stop_000"])
     assert h.mission.search_loop.state.compile_seq == 3
-    h.end("abort")
-
-
-def test_a_compile_after_a_resume_lands_the_turn_after_the_restored_one(tmp_path, stub_block):
-    from tests.search.test_resume_from_workdir import INSTRUCTION, _plan, _write_turn
-
-    stub_block()
-    src = tmp_path / "src"
-    _write_turn(src, 3, {0: _plan([("red SUV", "target")])})
-    h = _bare_harness(tmp_path / "out")
-    h.compiler = _ScriptedCompiler([True])
-    h.compiler.vllm_url, h.compiler.api_key, h.compiler.model, h.compiler.sensor_description = "u", "", "m", ""
-    h.resume(src, instruction=INSTRUCTION, map_name="birmingham_block_1", start_xy=(10.0, 20.0))
-    assert h.tasking("the SUV is by the gym").turn == 4 and h.compiler.turns == [4]
     h.end("abort")
 
 

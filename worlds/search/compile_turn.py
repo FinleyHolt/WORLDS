@@ -85,7 +85,7 @@ def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
     plans_by_rid: dict[int, dict] = {}
     for rid in reasoners_by_rid:
         fin = s.reasoner_finalized.get(rid) or {}
-        plan = fin.get("interpret_plan")
+        plan = fin.get("_interpret_plan")
         if isinstance(plan, dict) and plan:
             plans_by_rid[rid] = plan
     return reasoners_by_rid, plans_by_rid

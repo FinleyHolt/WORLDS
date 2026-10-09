@@ -15,7 +15,6 @@ import io
 import json
 from types import SimpleNamespace
 
-import pytest
 
 from benchmarks.flight import stdio_server, twin
 from worlds.search.reasoning.errors import BlockAssetError
@@ -79,14 +78,3 @@ def test_a_replay_over_a_missing_bake_is_told_in_one_line(tmp_path, monkeypatch,
     assert twin.main(["--out-root", str(tmp_path / "out"), "--recording", str(tmp_path / "sensors.mcap"),
                       "--boresight", str(boresight), "--ortho", str(tmp_path / "ortho.png")]) == 1
     _one_line(capsys.readouterr().err)
-
-
-def test_a_resume_names_the_one_mission_it_restores(tmp_path, monkeypatch, capsys):
-    """``--resume-from`` restores one mission's compile, so over a whole set
-    it is refused in one line before any mission flies."""
-    monkeypatch.setattr(twin, "require_checkout", lambda: None)
-    monkeypatch.setattr(twin, "load_env", lambda: None)
-    monkeypatch.setattr(twin, "FlightHarness", _NoBlock)
-    with pytest.raises(SystemExit) as exc:
-        twin.main(["--out-root", str(tmp_path), "--resume-from", str(tmp_path)])
-    assert exc.value.code == 2 and "--resume-from" in capsys.readouterr().err

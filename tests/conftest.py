@@ -336,13 +336,13 @@ def engine(tmp_path, chat_serve):
     as a run loads it), with a mask cache as
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
-    are armed from a compile on disk through ``restore_from_workdir``;
+    are armed as a compile arms them (``tests.wire.arm_compiled``);
     ``compiler`` replaces the endpoint stand-in with one that compiles.
 
     ``engine.serve`` is the serve; ``engine.tile`` the last block's
     ``TileFrame`` (``tests.wire.perceive_stop`` folds a frame onto it);
     ``engine.workdir`` an attempt directory for the records."""
-    from tests.wire import MODEL_ID, write_compile
+    from tests.wire import MODEL_ID, arm_compiled
     from worlds.perception.geolocate import TileFrame
     from worlds.search import SearchLoop, SearchLoopConfig
     from worlds.sws.graph import attach_mask_cache, build_object_graph
@@ -364,8 +364,7 @@ def engine(tmp_path, chat_serve):
                                                                model=MODEL_ID, sensor_description=""))
         loop.start(graph=graph)
         if reasoners:
-            compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
-            loop.restore_from_workdir(compiled, instruction=instruction)
+            arm_compiled(loop, instruction, list(reasoners))
         make.tile = tile
         return loop
 
