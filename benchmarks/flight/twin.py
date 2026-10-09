@@ -30,7 +30,7 @@ saw. Replaying the paper's sortie over the ``stanford_paper`` set with the
 code in this tree::
 
     SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \\
-        --recording ASFLOWN/recording/sensors.mcap --boresight ASFLOWN/recording/boresight.json \\
+        --recording SORTIE/recording/sensors.mcap --boresight SORTIE/recording/boresight.json \\
         --ortho ROBLE_ORTHO.png --out-root output/flight/asflown
 
 ``--recording`` needs the ``flight`` extra's two packages, which the lock does

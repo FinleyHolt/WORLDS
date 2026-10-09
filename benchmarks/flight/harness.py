@@ -534,7 +534,7 @@ class FlightHarness:
         (``finish.score_row``) when the mission names a target, on the track
         the vehicle flew, or as its pre-flight abort (``preflight_abort_rec``)
         when no tour was compiled or restored; the stops it observed, how
-        often the instruction compiled, and how the mission ended beside it."""
+        many compiles gave it a tour, and how the mission ended beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
         visits = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]

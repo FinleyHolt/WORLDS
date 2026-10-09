@@ -1,8 +1,8 @@
 """The concept provider: what the segmenter looks for on each frame.
 
-Holds the concept union (``concept_union`` over the active Reasoners'
-``sam_concepts``) a compile pushes in; every per-frame ``detect`` call is
-served that list verbatim.
+Holds every compile's concept union (``concept_union`` over each compile's
+Reasoners' ``sam_concepts``), pushed in after each compile; every per-frame
+``detect`` call is served that list verbatim.
 """
 
 from __future__ import annotations

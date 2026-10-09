@@ -143,7 +143,7 @@ class _State:
     last_target_noun: str | None = None
     # The last instruction compiled (``SearchLoop.should_compile``).
     last_intel_text: str | None = None
-    # The concept union the segmenter holds; a follow-on compile keeps it.
+    # The concept union the segmenter holds; every compile adds its union to it.
     sam_concepts: list[str] = field(default_factory=list)
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
