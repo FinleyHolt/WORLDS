@@ -25,11 +25,11 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
+from benchmarks.citynav.analysis.graph_growth import detected_graph
 from benchmarks.citynav.analysis.candidate_coverage import place_prior
 from benchmarks.citynav.analysis.verification import stop_rounds
 from benchmarks.citynav.paths import load_env
@@ -42,15 +42,6 @@ def verdict_tier(verdict: dict) -> str:
     if verdict.get("predicates_failed"):
         return "FAIL"
     return "PASS" if verdict.get("predicates_passed") else "UNKNOWN"
-
-
-def _detected(workdir: Path) -> dict:
-    try:
-        return json.loads((workdir / "run" / "graph.json").read_text())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as exc:
-        raise SystemExit(f"{workdir}/run/graph.json: unreadable ({exc}); refusing") from exc
 
 
 def read(root: Path, only: set[str] | None, tiles: Path, *, allow_partial: bool = False) -> dict:
@@ -72,7 +63,7 @@ def read(root: Path, only: set[str] | None, tiles: Path, *, allow_partial: bool 
                     if o.get("verdict") and str(o["verdict"].get("candidate_fid")) in ranked]
         if not verdicts:
             continue
-        detected = _detected(workdir)
+        detected = detected_graph(workdir)
         target = a.row["target_xy"]
         for v in verdicts:
             fid = str(v["candidate_fid"])

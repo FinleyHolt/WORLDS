@@ -52,9 +52,9 @@ def test_every_stop_records_its_checks_in_both_arms(wire, config):
 def _check_graph(attempt, detected_nodes: int) -> None:
     graph = json.loads((attempt / "run" / "graph.json").read_text())
     assert len(graph) == detected_nodes >= 1
-    for fid, (x, y, cls, n_obs, conf) in graph.items():
+    for fid, (x, y, cls) in graph.items():
         assert fid.startswith("detected_") and isinstance(cls, str) and cls
-        assert math.isfinite(x) and math.isfinite(y) and n_obs >= 1 and 0.0 <= conf <= 1.0
+        assert math.isfinite(x) and math.isfinite(y)
 
 
 def test_a_crash_after_the_sweep_keeps_the_graph(wire, monkeypatch):

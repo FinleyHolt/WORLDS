@@ -11,7 +11,9 @@ no graph, so a crash is left out of both and counted apart.
   by stop        at stop index i, the mean count over the episodes that
                  folded at least i + 1 frames, and how many those are
   at the end     the mean, median and maximum count over every scored
-                 episode, and the histogram (count -> episodes)
+                 episode, the histogram (count -> episodes), and the
+                 detected nodes by class over those episodes, read off each
+                 attempt's ``run/graph.json`` (``{fid: [x, y, class]}``)
 
 Usage:
   python -m benchmarks.citynav.analysis.graph_growth <root> [<root> ...] [--episodes-of <root>]
@@ -19,12 +21,24 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import statistics
 from collections import Counter
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.paths import load_env
+
+
+def detected_graph(workdir: Path) -> dict:
+    """The attempt's ``run/graph.json``, ``{fid: [x, y, class]}``; empty when
+    the attempt wrote none (it folded no frame)."""
+    try:
+        return json.loads((workdir / "run" / "graph.json").read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"{workdir}/run/graph.json: unreadable ({exc}); refusing") from exc
 
 
 def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
@@ -35,6 +49,7 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
     end: list[int] = []
     by_stop: list[list[int]] = []
     crashed = 0
+    by_class: Counter = Counter()
     for eid, m in scored.metrics.items():
         if _rows.is_crashed(scored.episodes[eid].row):
             crashed += 1
@@ -42,6 +57,9 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
         if not isinstance(m.get("detected_nodes"), int):
             raise SystemExit(f"{root}: {eid} carries no metrics.detected_nodes; refusing")
         end.append(m["detected_nodes"])
+        workdir = scored.episodes[eid].row.get("workdir")
+        if workdir:
+            by_class.update(str(node[2]) for node in detected_graph(root / workdir).values())
         for i, n in enumerate(m.get("detected_nodes_by_stop") or []):
             if i == len(by_stop):
                 by_stop.append([])
@@ -57,6 +75,7 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
             "max": max(end, default=None),
             "histogram": {str(k): v for k, v in sorted(Counter(end).items())},
         },
+        "by_class": dict(sorted(by_class.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_stop": [{"stop": i, "episodes": len(ns), "mean": statistics.fmean(ns)}
                     for i, ns in enumerate(by_stop)],
     }
@@ -74,6 +93,7 @@ def render(r: dict) -> None:
           f"median {e['median']:g}, max {e['max']}")
     print("  histogram (nodes: episodes): "
           + ", ".join(f"{k}: {v}" for k, v in e["histogram"].items()))
+    print("  by class: " + (", ".join(f"{c} {n}" for c, n in r["by_class"].items()) or "none"))
     print(f"{'stop':>5} {'episodes':>9} {'mean nodes':>11}")
     for s in r["by_stop"]:
         print(f"{s['stop']:>5} {s['episodes']:>9} {s['mean']:>11.2f}")

@@ -49,7 +49,7 @@ def test_verdicts_and_confidence_against_the_ring(tmp_path, capsys):
         "replies": {"0": {"kind": "record_evidence", "candidates": [
             {"target_fid": f} for f in ("buildings_0", "buildings_1", "detected_0", "detected_9")]}},
     })
-    write_json(w / "run" / "graph.json", {"detected_0": [0.0, 90.0, "car", 2, 0.8]})
+    write_json(w / "run" / "graph.json", {"detected_0": [0.0, 90.0, "car"]})
     episode(root, "abort", sr=0, steps=0)
     finish_run(root)
 

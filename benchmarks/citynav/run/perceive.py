@@ -241,12 +241,11 @@ def _detected(graph) -> dict:
 
 def write_detected_graph(*, state: EpisodeState, search_loop) -> None:
     """``run/graph.json`` under ``SEARCH_COMPILE_WORKDIR``: every detected
-    node as ``{fid: [x, y, class, observation_count, confidence]}``, its
+    node as ``{fid: [x, y, class]}``, its
     world position its centroid cell's centre. Only a fold changes a
     detected node, so the last pass's write is the episode's graph."""
     table = {
-        fid: [*search_loop.world_xy_for_node(fid), n.class_name, int(n.observation_count),
-              float(n.confidence)]
+        fid: [*search_loop.world_xy_for_node(fid), n.class_name]
         for fid, n in _detected(state.graph).items()
     }
     write_json_atomic(Path(os.environ["SEARCH_COMPILE_WORKDIR"]) / "run" / "graph.json", table)

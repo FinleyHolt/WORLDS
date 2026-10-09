@@ -86,7 +86,7 @@ takes `--episodes-of` and `--json`):
 | --- | --- |
 | Geometric checks per arm: the sweep's pass, fail and no-bearing rates over every stop's `sweep_records`, by axis, and their agreement with the Examiner's verdict on the same candidate and question; the No-Examiner arm has the geometry alone | `verification output/full output/no_examiner` |
 | Examiner calibration per arm: the share of PASS, FAIL and UNKNOWN verdicts on ranked candidates whose object lies inside the ring, and the same by confidence bin; prior objects placed from the bake, detected ones from `run/graph.json` | `examiner_calibration output/full` |
-| Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`), crashes counted apart | `graph_growth output/full output/no_examiner` |
+| Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`) and by class (`run/graph.json`), crashes counted apart | `graph_growth output/full output/no_examiner` |
 
 Fig. 4 traces one episode: `episode_trace output/full <episode_id>` prints its
 pre-flight votes and rankings, every compile turn's requested map objects
