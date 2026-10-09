@@ -238,3 +238,22 @@ def test_a_stop_the_segmenter_failed_is_no_visit(tmp_path, monkeypatch):
     h.mission.perception.detect = detect
     h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
     assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
+
+
+def test_a_stop_retried_after_its_examiner_failed_is_one_visit_and_one_fold(tmp_path, monkeypatch):
+    # The frame was folded before the Examiner raised; the station's retry
+    # completes the stop without folding it again, and only then is it a visit.
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    prep = engine.advance_at_stop_prep
+
+    def fails_once(**kw):
+        engine.advance_at_stop_prep = prep
+        raise RuntimeError("examiner 500")
+
+    engine.advance_at_stop_prep = fails_once
+    with pytest.raises(RuntimeError):
+        h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.mission.state.visited_xy == [(0.0, 0.0)]
+    assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
+    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
+    assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1", "finalize"]

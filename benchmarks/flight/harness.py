@@ -140,6 +140,9 @@ class _Mission:
     cruise_z: float = 0.0
     feature_tour: FeatureTour = field(default_factory=FeatureTour.empty)
     frame_counter: int = 0
+    #: The stop whose frame is in the graph, as ``(tour_turn, cursor)``: a
+    #: station's retry of a stop that failed after the fold folds nothing.
+    folded: tuple[int, int] | None = None
     turns: int = 0
     #: The last compile turn landed or restored; each compile lands the next.
     last_turn: int = -1
@@ -333,17 +336,17 @@ class FlightHarness:
 
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
-        # Observed: the stop is a visit (a station's retry of a failed one is not).
-        m.state.record_visit()
-        tracked = project_and_stamp_ortho_detections(
-            detections, rgb=obs.rgb,
-        )
-        sl.update_perception(
-            step_idx=k, pose_xy=m.state.pose_xy,
-            detections=detections, projected_masks=tracked,
-            frame_rgb=np.asarray(obs.rgb),
-            view_corners=obs.ortho_view_corners_xy,
-        )
+        if m.folded != (m.tour_turn, cursor):
+            tracked = project_and_stamp_ortho_detections(
+                detections, rgb=obs.rgb,
+            )
+            sl.update_perception(
+                step_idx=k, pose_xy=m.state.pose_xy,
+                detections=detections, projected_masks=tracked,
+                frame_rgb=np.asarray(obs.rgb),
+                view_corners=obs.ortho_view_corners_xy,
+            )
+            m.folded = (m.tour_turn, cursor)
         m.state.belief_snapshot = sl.snapshot()
 
         # The stop's questions ride on the stop, a Judge's appended stop's
@@ -364,6 +367,8 @@ class FlightHarness:
         )
         self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
 
+        # Completed: the stop is a visit (a station's retry of a failed one is not).
+        m.state.record_visit()
         m.frame_counter += 1
         m.feature_tour.cursor = cursor + 1
         if m.feature_tour.cursor < len(m.feature_tour.viewpoints):
