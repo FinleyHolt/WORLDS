@@ -49,3 +49,19 @@ def test_the_interval_is_reproducible(tmp_path):
     root = _root(tmp_path)
     assert run_report.report(root)["SR_ci"] == run_report.report(root)["SR_ci"]
     assert run_report.wilson(0, 0) == pytest.approx((float("nan"),) * 2, nan_ok=True)
+
+
+def test_the_clustered_interval_does_not_depend_on_the_ledger_order():
+    """The ledger lists episodes in the order workers finished them; the same
+    outcomes in another order give the same interval."""
+    import random
+    from types import SimpleNamespace
+
+    rng = random.Random(0)
+    eps = [SimpleNamespace(row={"map_name": f"m{t % 3}" if t % 7 else None, "target_xy": [float(t), 0.0]},
+                           metrics={"SR": rng.random() < 0.5})
+           for t in range(60) for _ in range(1 + t % 9)]
+    ledger = {str(i): a for i, a in enumerate(eps)}
+    shuffled = list(ledger.items())
+    rng.shuffle(shuffled)
+    assert run_report.sr_interval(ledger) == run_report.sr_interval(dict(shuffled))

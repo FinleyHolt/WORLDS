@@ -365,8 +365,10 @@ def sr_interval(episodes: dict) -> dict:
         cell = clusters.setdefault(key, [0, 0])
         cell[0] += 1
         cell[1] += bool(a.metrics.get("SR"))
-    ns = [c[0] for c in clusters.values()]
-    ks = [c[1] for c in clusters.values()]
+    # Targets in a canonical order: the seeded resample does not depend on the ledger's order.
+    cells = [clusters[key] for key in sorted(clusters, key=repr)]
+    ns = [c[0] for c in cells]
+    ks = [c[1] for c in cells]
     m = len(ns)
     rng = random.Random(_BOOTSTRAP_SEED)
     srs = []
