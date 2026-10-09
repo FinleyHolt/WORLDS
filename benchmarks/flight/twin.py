@@ -147,7 +147,19 @@ def fly_one(
             with (harness.mission.workdir / "frames.jsonl").open("a") as fh:
                 fh.write(json.dumps({"at": stop.stop_id, **seen}) + "\n")
             corners = seen["corners_xy"]
-        decision = harness.at_stop(stop.stop_id, pose, frame, corners)
+        try:
+            decision = harness.at_stop(stop.stop_id, pose, frame, corners)
+        except BlockAssetError:
+            raise
+        except Exception:
+            if harness.mission is None:  # its forced Judge failed: the mission closed with no row
+                raise
+            # As a station hears it: the stop is consumed, and the vehicle flies on.
+            log.exception("stop %s failed; flying on", stop.stop_id)
+            tour = harness.remaining()
+            if not tour.stops:
+                return harness.end("commit", veh.pose())
+            continue
         if decision.kind in ("next", "tour"):
             tour = decision.tour
         elif decision.kind == "commit":
