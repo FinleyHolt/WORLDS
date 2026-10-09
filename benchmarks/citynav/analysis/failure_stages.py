@@ -7,13 +7,16 @@ in this order:
   success              ``SR`` = 1
   crashed              the attempt raised and landed as a scored failure
   preflight_abort      no commit and no flight (``run_report.is_preflight_abort``)
-  navigation           the committed point lies inside the ring
-                       (``metrics.sr_pred`` = 1), a commit leg flew to it (a
-                       bench row's replay records ``descent_xy`` in
-                       ``run/compliant_trajectory.json``; a flight row ended
-                       ``ended_by: commit``) and the drone finished outside
-  commit_after_motion  the committed point lies inside the ring, chosen once
-                       motion had ended: no leg flew to it
+  commit_after_motion  the committed point lies inside the ring
+                       (``metrics.sr_pred`` = 1), chosen once motion had
+                       ended: no leg flew to it (a bench row's replay records
+                       no ``descent_xy`` in ``run/compliant_trajectory.json``;
+                       a flight row did not end ``ended_by: commit``)
+  budget_before_transit  the committed point lies inside the ring, and the
+                       bench replay's walk spent the action budget before the
+                       commit leg began (as ``trajectory_outcomes`` names it)
+  navigation           the committed point lies inside the ring, a commit leg
+                       flew to it, and the drone finished outside
   no_judge_record      no ``flight/judge/extension_<n>.json`` on disk
   judge_mis_selection  a candidate ranked at the LAST Judge pass lies inside
                        the ring, and the Judge or its ladder committed elsewhere
@@ -30,7 +33,8 @@ in this order:
 A miss is charged to the last place the target was still held. A candidate is
 placed from any Judge pass's ``candidate_world_xy``, else, for a prior fid,
 from the bake (``candidate_coverage.place_prior``); the ring is the manifest's
-``success_radius_m``. A baseline arm has no pre-flight rankings and is refused.
+``success_radius_m``. A baseline arm has no pre-flight rankings and is refused,
+as is a bench miss inside the ring with no replay record.
 
 Usage:
     python -m benchmarks.citynav.analysis.failure_stages <root> [<root> ...] [--episodes-of <root>] [--tiles DIR]
@@ -43,7 +47,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.candidate_coverage import preflight_rankings, ranked_fids, ring_hit
-from benchmarks.citynav.analysis.replay import trajectory
+from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.analysis.rows import is_crashed, pct
 from benchmarks.citynav.analysis.run_report import is_preflight_abort, judge_passes
 from benchmarks.citynav.paths import load_env
@@ -57,6 +61,7 @@ STAGES = (
     ("lost_in_sweep", "lost in the sweep"),
     ("judge_mis_selection", "Judge mis-selection"),
     ("navigation", "navigation"),
+    ("budget_before_transit", "budget before transit"),
     ("commit_after_motion", "commit after motion"),
     ("unresolved", "unresolved"),
     ("no_judge_record", "no Judge record"),
@@ -73,9 +78,17 @@ def stage(root: Path, a, tiles: Path, radius: float) -> str:
     if is_preflight_abort(a):
         return "preflight_abort"
     if a.metrics.get("sr_pred"):
+        if "ended_by" in a.metrics:  # a flight row: scored on the flown track, no replay
+            return "navigation" if a.metrics["ended_by"] == "commit" else "commit_after_motion"
         traj = trajectory(root, str(row.get("workdir") or ""))
-        flew = traj.get("descent_xy") if traj is not None else a.metrics.get("ended_by") == "commit"
-        return "navigation" if flew else "commit_after_motion"
+        if traj is None:
+            raise SystemExit(f"{root}: {row.get('episode_id')} committed inside the ring but left no "
+                             f"{TRAJECTORY}; whether a leg flew to it cannot be read. Refusing")
+        if not traj.get("descent_xy"):
+            return "commit_after_motion"
+        if int(traj["walk_steps"]) >= int(traj["max_steps"]) and not traj["commit_reached"]:
+            return "budget_before_transit"
+        return "navigation"
     workdir = root / str(row.get("workdir") or "")
     records = []
     for _, path in judge_passes(workdir):

@@ -1,16 +1,19 @@
 """failure_stages gives every scored episode one stage: success, or where the miss was lost.
 
-In order: a crash; a pre-takeoff abort; navigation (the committed point lies
-inside the ring, ``sr_pred`` = 1, a commit leg flew to it, and the drone
-finished outside the ring), or a commit after motion (that point was chosen
-once motion had ended, so no leg flew to it; a bench row's replay records
-``descent_xy`` for a leg flown, a flight row ``ended_by: commit``); then,
+In order: a crash; a pre-takeoff abort; with the committed point inside
+the ring (``sr_pred`` = 1), a commit after motion (that point was chosen
+once motion had ended, so no leg flew to it: a bench row's replay records no
+``descent_xy``, a flight row did not end ``ended_by: commit``), the budget
+spent before the commit leg began (the replay's walk used every action, as
+``trajectory_outcomes`` reads ``budget_before_transit``), or navigation (a
+commit leg flew to it and the drone finished outside the ring); then,
 by the last place the target was still held: a Judge mis-selection (a
 candidate inside the ring was ranked at the last Judge pass), lost in the
 sweep (only the pre-flight rankings held one), and a ground miss (no
 retained Reasoner's pre-flight candidate lay inside the ring). An episode
 whose last pass is not on disk, or whose candidates cannot all be placed
-when none lies inside, is counted apart.
+when none lies inside, is counted apart. A bench miss inside the ring whose
+replay record is missing is refused.
 """
 
 from __future__ import annotations
@@ -23,10 +26,10 @@ from tests.citynav.synthetic_run import episode, finalized, finish_run, judge_pa
 NEAR, FAR = (0.0, 95.0), (0.0, 300.0)
 
 
-def _trajectory(workdir, descent_xy) -> None:
+def _trajectory(workdir, descent_xy, *, walk_steps: int = 40) -> None:
     write_json(workdir / "run" / "compliant_trajectory.json", {
-        "descent_xy": descent_xy, "max_steps": 200, "n_steps": 60, "walk_steps": 40,
-        "leg_end_poses": [], "commit_reached": descent_xy is not None})
+        "descent_xy": descent_xy, "max_steps": 200, "n_steps": max(60, walk_steps), "walk_steps": walk_steps,
+        "leg_end_poses": [], "commit_reached": descent_xy is not None and walk_steps < 200})
 
 
 def test_each_episode_lands_in_one_stage(tmp_path, capsys):
@@ -35,6 +38,7 @@ def test_each_episode_lands_in_one_stage(tmp_path, capsys):
     episode(tmp_path, "abort", sr=0, commit_path="none", commit_fid=None, steps=0)
     _trajectory(episode(tmp_path, "nav", sr=0, sr_pred=1), [0.0, 95.0])
     _trajectory(episode(tmp_path, "late", sr=0, sr_pred=1), None)
+    _trajectory(episode(tmp_path, "walked_out", sr=0, sr_pred=1), [0.0, 95.0], walk_steps=200)
     episode(tmp_path, "flown_leg", sr=0, sr_pred=1, metrics={"ended_by": "commit"})
     episode(tmp_path, "forced_at_end", sr=0, sr_pred=1, metrics={"ended_by": "unimaged"})
 
@@ -65,14 +69,21 @@ def test_each_episode_lands_in_one_stage(tmp_path, capsys):
     (r,) = failure_stages.read_roots([tmp_path], tiles=tmp_path / "no_bake")
     assert r["stages"] == {
         "success": 1, "crashed": 1, "preflight_abort": 1, "navigation": 2, "commit_after_motion": 2,
-        "judge_mis_selection": 1, "lost_in_sweep": 1, "ground_miss": 1,
+        "budget_before_transit": 1, "judge_mis_selection": 1, "lost_in_sweep": 1, "ground_miss": 1,
         "unresolved": 1, "no_judge_record": 1,
     }
-    assert r["by_episode"]["miss"] == "ground_miss"
+    assert (r["by_episode"]["miss"], r["by_episode"]["walked_out"]) == ("ground_miss", "budget_before_transit")
 
     assert failure_stages.main([str(tmp_path), "--tiles", str(tmp_path / "no_bake")]) == 0
     out = capsys.readouterr().out
-    assert "ground miss" in out and "1/12 (8.3%)" in out
+    assert "ground miss" in out and "budget before transit" in out and "1/13 (7.7%)" in out
+
+
+def test_a_bench_miss_inside_the_ring_with_no_replay_record_is_refused(tmp_path):
+    episode(tmp_path, "gone", sr=0, sr_pred=1)
+    finish_run(tmp_path)
+    with pytest.raises(SystemExit, match="gone committed inside the ring but left no run/compliant_trajectory.json"):
+        failure_stages.read_roots([tmp_path], tiles=tmp_path / "no_bake")
 
 
 def test_a_baseline_root_is_refused(tmp_path):
