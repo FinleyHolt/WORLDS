@@ -75,11 +75,13 @@ def test_the_no_examiner_arm_has_only_the_geometry(tmp_path, capsys):
     assert (r["paired"], r["agreement"]) == (0, {"n": 0, "agree": 0})
 
 
-def test_a_stop_without_its_checks_is_refused(tmp_path):
+@pytest.mark.parametrize("records", [{}, {"sweep_records": [
+    {"candidate_fid": "buildings_1", "question_id": "r0::q1", "attribute_axis": "other"}]}])
+def test_a_stop_without_its_checks_is_refused(tmp_path, records):
     w = episode(tmp_path, "a", sr=0)
-    write_json(w / "compile" / "turn_0000" / "stop_000" / "stop_round.json", {"stop_id": "stop_000"})
+    write_json(w / "compile" / "turn_0000" / "stop_000" / "stop_round.json", {"stop_id": "stop_000", **records})
     finish_run(tmp_path)
-    with pytest.raises(SystemExit, match="without sweep_records"):
+    with pytest.raises(SystemExit, match="without sweep_records or a sweep record without an outcome"):
         verification.main([str(tmp_path)])
 
 

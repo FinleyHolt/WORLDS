@@ -81,8 +81,8 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
             n_stops += 1
             if not (isinstance(stop.get("sweep_records"), list)
                     and all("outcome" in r for r in stop["sweep_records"])):
-                raise SystemExit(f"{root}: {eid} has a stop record without sweep_records; "
-                                 "its geometric checks were not recorded. Refusing")
+                raise SystemExit(f"{root}: {eid} has a stop record without sweep_records or a sweep "
+                                 "record without an outcome; its geometric checks were not recorded. Refusing")
             for r in stop["sweep_records"]:
                 tier = geometric_tier(str(r["outcome"]))
                 geometric[tier] += 1
