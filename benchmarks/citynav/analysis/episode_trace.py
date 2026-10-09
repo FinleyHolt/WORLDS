@@ -4,8 +4,7 @@
 Read off the attempt ``rows`` picks as the episode's result:
 
   pre-flight   the Reasoners launched (``race.json``'s ``interpret``
-               ``n_launch``, else its ``ground_and_ask`` ``n_launch``, else
-               the finalized records), the ones retained,
+               ``n_launch``, else the finalized records), the ones retained,
                each retained Reasoner's ranking (its target binding's
                candidates, ``candidate_coverage.preflight_rankings``) and the
                rank-0 votes
@@ -66,7 +65,7 @@ def trace(root: Path, eid: str, tiles: Path) -> dict:
 
     rankings = preflight_rankings(workdir)
     race = _json(workdir / "compile" / "turn_0000" / "race.json")
-    launched = ((race.get("interpret") or {}).get("n_launch") or (race.get("ground_and_ask") or {}).get("n_launch")
+    launched = ((race.get("interpret") or {}).get("n_launch")
                 or len(list((workdir / "compile" / "turn_0000" / "finalized").glob("r*.json"))))
     preflight = {"launched": launched, "retained": sorted(rankings), "votes": dict(votes(rankings)),
                  "rankings": {str(rid): [c["target_fid"] for c in cands] for rid, cands in rankings.items()}}
