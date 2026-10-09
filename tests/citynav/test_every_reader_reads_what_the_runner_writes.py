@@ -27,6 +27,7 @@ from benchmarks.citynav.analysis import (
     run_report,
     stage_cost,
     trajectory_outcomes,
+    vote_override,
 )
 
 
@@ -47,7 +48,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     # the run without it.
     for main in (run_report.main, arm_table.main, candidate_coverage.main, replay_at_budget.main,
                  trajectory_outcomes.main, leg_accuracy.main, stage_cost.main,
-                 failure_stages.main):
+                 failure_stages.main, vote_override.main):
         with pytest.raises(SystemExit, match="scores 4 of the 5 episodes its manifest selects: "
                                              "1 only ever infrastructure casualties"):
             main([str(root)])
@@ -116,6 +117,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
         (leg_accuracy.main, [root], lambda j: j[0]["completed"], 3),
         (stage_cost.main, [root], lambda j: (j[0]["n"], j[0]["usage_mismatch"]), (5, 0)),
         (failure_stages.main, [root], lambda j: j[0]["n"], 5),
+        (vote_override.main, [root], lambda j: (j[0]["judge_commits"], j[0]["no_commit"]), (3, 2)),
     ):
         assert main([*map(str, argv), "--json"]) == 0
         assert headline(json.loads(capsys.readouterr().out)) == expected, main.__module__
