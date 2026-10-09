@@ -2,8 +2,8 @@
 # The Roble twin, the Stanford campus district the paper's flights fly
 # (roble_block_0), in this tree's tile schema.
 #
-#   tiles/roble      the district's OSM-only prior (features, nodes, graph,
-#                    meta with the georef block); not distributed
+#   tiles/roble      the district's OSM-only prior (features, and meta with
+#                    the georef block); not distributed
 #   tiles/roble_v1   the same rows through benchmarks.citynav.bake_osm_tiles:
 #                    categorised features, meta
 #
