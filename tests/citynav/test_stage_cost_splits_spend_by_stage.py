@@ -36,9 +36,10 @@ def test_spend_splits_by_stage(tmp_path, capsys):
     llm_call(full, "compactor", usage=_u(700, 70))
     write_json(full / "compile" / "turn_0000" / "race.json", {
         "interpret": {"n_launch": 5, "harvested_indices": [0, 1, 2, 3, 4], "cancelled_indices": [],
-                      "reason": "all_done"},
-        "ground_and_ask": {"n_launch": 5, "harvested_indices": [0, 1, 3], "cancelled_indices": [2, 4],
-                           "reason": "first_m"},
+                      "valid_durations_ms": [10.0, 11.0, 12.0, 13.0], "reason": "all_done"},
+        # Slot 0 finished first with an invalid plan: harvested, but not kept.
+        "ground_and_ask": {"n_launch": 5, "harvested_indices": [0, 1, 2, 3], "cancelled_indices": [4],
+                           "valid_durations_ms": [50.0, 60.0, 70.0], "reason": "first_m"},
     })
     # Its row books one request more than its transcript records.
     short = episode(tmp_path, "short", sr=0, usage={"requests": 2, "prompt_tokens": 100,
@@ -60,14 +61,15 @@ def test_spend_splits_by_stage(tmp_path, capsys):
         assert s[stage]["prompt"] == prompt / 3, stage
     assert s["other"]["requests"] == 0
     assert (r["no_transcript"], r["usage_mismatch"]) == (1, 1)
-    assert r["races"]["ground_and_ask"] == {"races": 1, "launched": 5, "kept": 3, "cancelled": 2,
+    assert r["races"]["ground_and_ask"] == {"races": 1, "launched": 5, "kept": 3, "cancelled": 1,
                                             "reasons": {"first_m": 1}}
+    assert r["races"]["interpret"]["kept"] == 4
 
     assert stage_cost.main([str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "judge" in out and "stop_round" in out
     assert "1 episodes whose transcript totals differ from their row's llm_usage" in out
-    assert "ground_and_ask: 1 races, per race launched 5.0, kept 3.0, cancelled 2.0 (first_m=1)" in out
+    assert "ground_and_ask: 1 races, per race launched 5.0, kept 3.0, cancelled 1.0 (first_m=1)" in out
 
 
 def test_a_baselines_calls_are_other(tmp_path):

@@ -27,8 +27,8 @@ episode's transcript totals are checked against its row's ``llm_usage`` and
 the episodes that differ are counted.
 
 Beside them, every compile turn's ``race.json``: per race (``interpret``,
-``ground_and_ask``), the Reasoners launched, kept and cancelled, and why the
-race ended.
+``ground_and_ask``), the Reasoners launched, kept (the valid finishers the
+race retained) and cancelled, and why the race ended.
 
 The transcript is streamed one line at a time and only the open requests are
 held, so memory stays flat. The parse is JSON-bound, about 200 MB of
@@ -123,7 +123,7 @@ def _races(workdir: Path, out: dict) -> None:
                                           "reasons": {}})
             cell["races"] += 1
             cell["launched"] += int(race.get("n_launch") or 0)
-            cell["kept"] += len(race.get("harvested_indices") or [])
+            cell["kept"] += len(race.get("valid_durations_ms") or [])
             cell["cancelled"] += len(race.get("cancelled_indices") or [])
             reason = str(race.get("reason") or "unrecorded")
             cell["reasons"][reason] = cell["reasons"].get(reason, 0) + 1
