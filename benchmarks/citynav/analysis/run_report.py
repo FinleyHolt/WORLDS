@@ -6,10 +6,11 @@ headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
 targets) and SR by city, pre-takeoff aborts and crashes (both scored
 failures), SR given entry, SR by selected-node provenance, SR by the
 extensions the Judge used and by the tier that committed, upstream's NE,
-the cost block with the requests cancelled before the serve reported their
-usage (and a baseline's call modes), and what the transport, the segmenter
-and the round deadline cost without failing an episode. ``--episodes-of
-<root>`` reports one run over another run's scored episodes.
+the cost block with the worker hours spent perceiving and the requests
+cancelled before the serve reported their usage (and a baseline's call
+modes), and what the transport, the segmenter and the round deadline cost
+without failing an episode. ``--episodes-of <root>`` reports one run over
+another run's scored episodes.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -436,6 +437,19 @@ def strata_text(strata: dict) -> str:
     return "  ".join(f"{k}: SR {pct(v['SR'], v['n'])}" for k, v in strata.items())
 
 
+def perception(episodes: dict) -> dict:
+    """Worker hours spent perceiving (``metrics.perception_s``: render,
+    segment and fold) against the same episodes' ``wall_s``, and the mean
+    ``metrics.sam_frames``, over the scored episodes whose row carries both."""
+    carry = [a.metrics for a in episodes.values()
+             if isinstance(a.metrics.get("perception_s"), (int, float))
+             and isinstance(a.metrics.get("sam_frames"), (int, float))]
+    return {"episodes": len(carry),
+            "perception_h": sum(float(m["perception_s"]) for m in carry) / 3600.0,
+            "worker_h": sum(float(m.get("wall_s") or 0.0) for m in carry) / 3600.0,
+            "sam_frames_mean": sum(float(m["sam_frames"]) for m in carry) / len(carry) if carry else None}
+
+
 def cancelled(episodes: dict) -> dict[str, int]:
     """``llm_usage.cancelled`` summed, and the episodes it touched: requests
     the method gave up on (a culled Reasoner's among them), for which the
@@ -519,6 +533,7 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         **dict(zip(("judge_extensions", "commit_tiers"), judge_lines(root, episodes))),
         "NE": navigation_error(scored),
         "cost": dataclasses.asdict(cost(episodes)),
+        "perception": perception(episodes),
         "cancelled": cancelled(episodes),
         "call_modes": call_modes(root, episodes, (read.manifest.get("method") or {}).get("policy")),
         "transport_costs": transport_costs(episodes),
@@ -574,6 +589,11 @@ def render(r: dict) -> None:
     print(f"commit tier: {strata_text(r['commit_tiers'])}")
     for line in cost_lines(r["cost"]):
         print(line)
+    p = r["perception"]
+    print(f"perception ({p['episodes']} of {n} scored episodes carry it): " + (
+        f"{p['perception_h']:,.1f} of their {p['worker_h']:,.1f} worker h "
+        f"({100 * p['perception_h'] / p['worker_h']:.1f}%); SAM frames per episode mean "
+        f"{p['sam_frames_mean']:,.1f}" if p["episodes"] and p["worker_h"] else "n/a"))
     print(f"cancelled requests (no usage reported for them) = {r['cancelled']['total']:,} "
           f"over {r['cancelled']['episodes']:,} episodes")
     modes = r["call_modes"]
