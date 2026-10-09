@@ -127,14 +127,12 @@ def frontier(rows: list[dict]) -> dict[str, list[dict]]:
             (r for r in rows if r["policy"] == policy and r["generated_k"] is not None),
             key=lambda r: (r["generated_k"], r["label"]),
         )
-        best = None
-        line = []
-        for r in rungs:
-            best = r["SR_pct"] if best is None else max(best, r["SR_pct"])
-            line.append({"label": r["label"], "effort": r["effort"],
-                         "generated_k": r["generated_k"], "SR_pct": r["SR_pct"],
-                         "best_SR_pct": best})
-        out[str(policy)] = line
+        out[str(policy)] = [
+            {"label": r["label"], "effort": r["effort"],
+             "generated_k": r["generated_k"], "SR_pct": r["SR_pct"],
+             "best_SR_pct": max(x["SR_pct"] for x in rungs if x["generated_k"] <= r["generated_k"])}
+            for r in rungs
+        ]
     return out
 
 

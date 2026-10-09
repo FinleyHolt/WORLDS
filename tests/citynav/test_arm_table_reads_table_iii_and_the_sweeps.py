@@ -72,6 +72,13 @@ def test_the_frontier_carries_the_best_sr_at_or_below_each_spend(tmp_path, capsy
     assert "frontier, worlds: best SR within a per-episode generated-token budget" in capsys.readouterr().out
 
 
+def test_rungs_that_tie_on_spend_share_their_best_sr():
+    rows = [{"policy": "worlds", "label": label, "effort": "0.5", "generated_k": 11.3, "SR_pct": sr}
+            for label, sr in (("a_low", 40.0), ("b_med", 45.0))]
+    line = arm_table.frontier(rows)["worlds"]
+    assert [p["best_SR_pct"] for p in line] == [45.0, 45.0]
+
+
 def test_a_path_that_is_not_a_run_root_refuses(tmp_path):
     episode(tmp_path / "visa", "e0", sr=1)
     finish_run(tmp_path / "visa", manifest(method={"policy": "visa"}))
