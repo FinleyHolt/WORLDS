@@ -31,7 +31,9 @@ it stands and prints the shortfall beside every number.
 The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
-`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`.
+`flight/llm/transcript.jsonl`, `compile/turn_<n>/tour.json`,
+`compile/turn_<n>/race.json`, `run/compliant_trajectory.json`, and a
+baseline's `<policy>/calls.json`.
 
 ## Which reader derives which number in the paper
 
@@ -67,6 +69,7 @@ The shared-1,000 control is the full run read over an arm's episodes
 | The Judge and its ladder: SR by the extensions the Judge used (the highest `flight/judge/extension_<n>.json`; 0, 1 or 2) and by the tier that committed (`commit_path` after its last `:`) | `run_report output/full` (`Judge extensions used`, `commit tier`) |
 | Full-split cost: median 1.63M prompt tokens and 114 requests per episode; 1,936 worker hours (each over every scored episode) | `run_report output/full` (`cost per episode`, `cost totals`) |
 | Table III caveats: the requests cancelled before the serve reported their usage (`llm_usage.cancelled`; a culled Reasoner's among them), and each baseline's answered calls by mode from `<policy>/calls.json` (`free`, `free+extract`, `truncated+constrained`); upstream's NE beside SR | `run_report output/full output/visa output/geonav` (`cancelled requests`, `call modes`, `NE`) |
+| Spend by stage beside Table III and Fig. 3d: per-episode requests, input and generated tokens and call-seconds for Interpret, Ground, Ask, the stop rounds, the Examiner, the Judge and compaction, with the compile races' launched, kept and cancelled Reasoners (`race.json`) | `stage_cost output/full output/no_examiner --episodes-of output/no_examiner` (`stop_round`, `transcripts:`) |
 | Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
 

@@ -221,3 +221,30 @@ def flown_episode(
     write_json(workdir / "compile" / "turn_0000" / "tour.json",
                {"start_xy": list(start), "altitude_m": alt})
     return workdir
+
+
+def llm_call(workdir: Path, kind: str, *, schema: str | None = None, tools: tuple[str, ...] = (),
+             usage: dict | None = None, start: float = 0.0, seconds: float = 1.0) -> None:
+    """One model call into ``flight/llm/transcript.jsonl`` through the
+    transport's own writers (``worlds.llm.http``): the request at ``start``,
+    and, unless ``usage`` is ``None`` (a call that never answered), the
+    answer ``seconds`` later carrying ``usage``."""
+    import uuid
+    from unittest import mock
+
+    from worlds.llm import http
+
+    body: dict = {"model": "m", "messages": [{"role": "user", "content": kind}]}
+    if schema:
+        body["response_format"] = {"type": "json_schema",
+                                   "json_schema": {"name": schema, "schema": {}, "strict": True}}
+    if tools:
+        body["tools"] = [{"type": "function", "function": {"name": t}} for t in tools]
+    directory = workdir / "flight" / "llm"
+    rid = uuid.uuid4().hex
+    with mock.patch.object(http.time, "time", return_value=start):
+        http._flight_request_record(directory, rid, body,
+                                    {"transport_kind": kind, "transport_subagent_id": 0})
+    if usage is not None:
+        with mock.patch.object(http.time, "time", return_value=start + seconds):
+            http._flight_response_record(directory, rid, {"choices": [], "usage": usage})
