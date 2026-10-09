@@ -24,13 +24,14 @@ newline-delimited JSON:
     out  {"event": "error", "detail"}                 a line that is not a JSON object, an unknown cmd, or a command a field of which does not decode; nothing changes
     out  {"event": "bye"}                             after shutdown
 
-Every command's fields are decoded before the harness runs it: a number
-is a finite JSON number, a pair ``[x, y]`` holds two, a pose is an object
-with ``x`` and ``y`` (``z`` and ``heading_deg`` optional), and a frame is a
-readable image. A command
-with a field that does not decode is answered ``error`` and changes
-nothing: a start opens no mission, and a tasking, at_stop or end leaves the
-open mission as it was (an at_stop's stop stands).
+Every command's fields are decoded before the harness runs it: a text
+field is a non-empty JSON string, a number is a finite JSON number, a pair
+``[x, y]`` holds two, a pose is an object with ``x`` and ``y`` (``z`` and
+``heading_deg`` optional), and a frame is a readable image. An optional
+field is absent only when it is missing or null. A command with a field
+that does not decode is answered ``error`` and changes nothing: a start
+opens no mission, and a tasking, at_stop or end leaves the open mission as
+it was (an at_stop's stop stands).
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
 station converts lon/lat and height above launch at its side. A frame is a
@@ -69,6 +70,13 @@ def _num(v) -> float:
     return v
 
 
+def _str(v) -> str:
+    """A JSON string with text in it."""
+    if not isinstance(v, str) or not v.strip():
+        raise ValueError(f"{v!r} is not a non-empty string")
+    return v
+
+
 def _xy(p) -> tuple[float, float]:
     x, y = p
     return _num(x), _num(y)
@@ -96,9 +104,9 @@ def _frame(req: dict) -> np.ndarray | None:
     inline (``frame_b64``) for a station with no shared disk."""
     from PIL import Image
 
-    if req.get("frame_b64"):
+    if req.get("frame_b64") is not None:
         return np.asarray(Image.open(io.BytesIO(base64.b64decode(req["frame_b64"]))).convert("RGB"))
-    if req.get("frame"):
+    if req.get("frame") is not None:
         return np.asarray(Image.open(req["frame"]).convert("RGB"))
     return None
 
@@ -106,20 +114,20 @@ def _frame(req: dict) -> np.ndarray | None:
 def _decode(cmd, req: dict) -> dict:
     """The command's fields as the harness takes them; raises on any that does not decode."""
     def pose() -> dict | None:
-        return _pose(req["pose"]) if req.get("pose") else None
+        return None if req.get("pose") is None else _pose(req["pose"])
 
     if cmd == "start":
-        return {"instruction": req["instruction"], "map_name": req["map"], "start_xy": _xy(req["start_xy"]),
+        return {"instruction": _str(req["instruction"]), "map_name": _str(req["map"]), "start_xy": _xy(req["start_xy"]),
                 "heading_deg": 0.0 if req.get("heading_deg") is None else _num(req["heading_deg"]),
-                "episode_id": req.get("episode_id"),
-                "target_xy": _xy(req["target_xy"]) if req.get("target_xy") else None}
+                "episode_id": None if req.get("episode_id") is None else _str(req["episode_id"]),
+                "target_xy": None if req.get("target_xy") is None else _xy(req["target_xy"])}
     if cmd == "tasking":
-        return {"text": req["text"], "pose": pose()}
+        return {"text": _str(req["text"]), "pose": pose()}
     if cmd == "at_stop":
-        return {"stop_id": str(req["stop_id"]), "pose": _pose(req["pose"]), "frame_rgb": _frame(req),
+        return {"stop_id": _str(req["stop_id"]), "pose": _pose(req["pose"]), "frame_rgb": _frame(req),
                 "frame_corners_xy": _corners(req)}
     if cmd == "end":
-        return {"reason": req.get("reason") or "commit", "pose": pose()}
+        return {"reason": "commit" if req.get("reason") is None else _str(req["reason"]), "pose": pose()}
     return {}
 
 

@@ -113,6 +113,13 @@ def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop
         {"stop_id": "stop_000", "pose": good, "frame_corners_xy": ["01", "11", "10", "00"]},
         {"stop_id": "stop_000", "pose": {**good, "x": True}},
         {"stop_id": "stop_000", "pose": {**good, "y": "40"}},
+        {"stop_id": None, "pose": good},
+        {"stop_id": 5, "pose": good},
+        {"stop_id": "", "pose": good},
+        {"stop_id": "stop_000", "pose": good, "frame": ""},
+        {"stop_id": "stop_000", "pose": good, "frame": False},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": ""},
+        {"stop_id": "stop_000", "pose": {}},
     ]
     lines = [{"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]},
              *({"cmd": "at_stop", **b} for b in bad),
@@ -133,11 +140,19 @@ def test_a_command_whose_fields_do_not_decode_is_an_error_and_changes_nothing(tm
     start = {"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]}
     bad_starts = [{**start, "start_xy": [nan, 0]}, {**start, "start_xy": [0, float("inf")]},
                   {**start, "heading_deg": nan}, {**start, "target_xy": [nan, 0]},
-                  {**start, "target_xy": ["0", 0]}, {**start, "start_xy": [0]}]
-    bad_mission = [{"cmd": "tasking", "text": "revised", "pose": {"x": nan, "y": 0}},
-                   {"cmd": "tasking", "text": "revised", "pose": {"x": 0, "y": 0, "heading_deg": nan}},
-                   {"cmd": "end", "reason": "commit", "pose": {"x": nan, "y": 0}},
-                   {"cmd": "end", "reason": "commit", "pose": {"x": 0, "y": True}}]
+                  {**start, "target_xy": ["0", 0]}, {**start, "start_xy": [0]},
+                  {**start, "target_xy": []}, {**start, "target_xy": 0},
+                  {**start, "instruction": 5}, {**start, "instruction": None}, {**start, "instruction": ""},
+                  {**start, "map": 7}, {**start, "map": None}, {**start, "map": " "},
+                  {**start, "episode_id": [1, 2]}, {**start, "episode_id": 5}, {**start, "episode_id": ""}]
+    tasking = {"cmd": "tasking", "text": "revised"}
+    end = {"cmd": "end", "reason": "commit"}
+    bad_mission = [{**tasking, "pose": {"x": nan, "y": 0}}, {**tasking, "pose": {"x": 0, "y": 0, "heading_deg": nan}},
+                   {**tasking, "pose": {}}, {**tasking, "pose": []}, {**tasking, "pose": 0}, {**tasking, "pose": False},
+                   {**tasking, "text": 5}, {**tasking, "text": None}, {**tasking, "text": ""},
+                   {**end, "pose": {"x": nan, "y": 0}}, {**end, "pose": {"x": 0, "y": True}},
+                   {**end, "pose": {}}, {**end, "pose": []}, {**end, "pose": 0}, {**end, "pose": False},
+                   {**end, "reason": 5}, {**end, "reason": ""}]
     lines = [*bad_starts, start, *bad_mission, {"cmd": "end", "pose": {"x": 1, "y": 2}}, {"cmd": "shutdown"}]
     stub = StubHarness(tmp_path)
     out = io.StringIO()
