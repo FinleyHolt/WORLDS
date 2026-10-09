@@ -456,11 +456,8 @@ class FlightHarness:
             # The engine re-armed the Reasoners with ``text``; the mission flies under it.
             m.instruction = text
         if n_stops == 0:
-            # ``from_tour_json`` would fall back to an older turn; a first
-            # turn with no stops is an empty tour, a later one keeps the
-            # tour being flown.
-            if first:
-                m.feature_tour = FeatureTour.empty()
+            # ``from_tour_json`` would fall back to an older turn; the tour
+            # being flown stands (empty before any compile gave one).
             stands = "the tour stands" if m.feature_tour.viewpoints else "no tour"
             self._say("compile", f"turn {seq}: no stops resolved in {wall:.0f} s; {stands}")
             return
