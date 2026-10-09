@@ -10,10 +10,13 @@ baked by ``build_object_graph`` from a tiny prior: a park north of a
 building, and a lot a car is segmented on at each of two stops; the checks
 are read off the Reasoner's stop packets. Vacuity floor: each claim yields
 exactly one record, both full matches, and a second stop re-deriving the
-same findings adds none.
+same findings adds none. Each stop's ``stop_round.json`` keeps the records
+its own sweep added (``sweep_records``), the checks a reader scores per arm.
 """
 
 from __future__ import annotations
+
+import json
 
 import numpy as np
 
@@ -68,3 +71,13 @@ def test_a_spatial_and_a_class_claim_each_yield_a_record(engine):
     assert cls.startswith("sweep qid=r0::q2") and "match=1.00" in cls and "sam_class_hit" in cls
     # The second stop re-derives the same findings and adds none.
     assert [p.sweep_records_seen for p in preps] == [2, 2] and second == first
+    for prep in preps:
+        loop.advance_at_stop_finalize(prep_record=prep, replies_by_rid={}, workdir=engine.workdir)
+    kept = [json.loads(p.read_text())["sweep_records"]
+            for p in sorted(engine.workdir.glob("compile/turn_*/stop_*/stop_round.json"))]
+    assert kept == [[
+        {"candidate_fid": "buildings_0", "question_id": "r0::q1", "referent_fid": "leisure_0",
+         "attribute_axis": "spatial_relation", "match_score": 1.0},
+        {"candidate_fid": "buildings_0", "question_id": "r0::q2", "referent_fid": "parking_0",
+         "attribute_axis": "class", "match_score": 1.0},
+    ], []]

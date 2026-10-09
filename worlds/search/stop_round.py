@@ -391,6 +391,10 @@ def finalize_stop(
     )
 
 
+#: What ``stop_round.json`` keeps of each sweep record.
+_SWEEP_RECORD_KEYS = ("candidate_fid", "question_id", "referent_fid", "attribute_axis", "match_score")
+
+
 def _write_stop_round(
     stop_dir: Path,
     *,
@@ -398,7 +402,8 @@ def _write_stop_round(
     replies_by_rid: dict[int, Any],
 ) -> None:
     """``stop_round.json``: the stop, its observations with their verdicts,
-    every reply."""
+    the graph's checks its sweep added (candidate, question, referent, axis,
+    ``match_score``), every reply."""
     payload = {
         "stop_id": prep.stop_id,
         "step_idx": int(prep.step_idx),
@@ -406,6 +411,9 @@ def _write_stop_round(
         "alt_m": float(prep.alt_m),
         "heading_deg": float(prep.heading_deg),
         "observations_with_verdicts": prep.observations_with_verdicts,
+        "sweep_records": [
+            {key: r[key] for key in _SWEEP_RECORD_KEYS} for r in prep.sweep_records
+        ],
         "replies": {
             str(rid): _stop_reply_to_dict(reply)
             for rid, reply in replies_by_rid.items()

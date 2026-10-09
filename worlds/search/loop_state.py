@@ -94,6 +94,8 @@ class StopPrep:
     ``ctx`` is the stop's ``ToolContext``, which each round copies.
     ``sweep_records_seen`` is how many sweep records existed when the prep
     finished; a round reads those and none a later stop's prep appends.
+    ``sweep_records`` are the ones this stop's sweep appended, which its
+    ``stop_round.json`` keeps.
     """
 
     stop_id: str
@@ -105,6 +107,7 @@ class StopPrep:
     observations_with_verdicts: list[dict]
     ctx: object
     sweep_records_seen: int
+    sweep_records: list[dict]
 
 
 @dataclass
