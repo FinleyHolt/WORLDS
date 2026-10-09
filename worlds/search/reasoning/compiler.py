@@ -392,6 +392,7 @@ class WorldsCompiler:
         turn.lost.update(interpreted.faults)
         parseable = interpreted.parseable
         if not parseable:
+            turn.workdir.write_races({"interpret": self._last_interpret_race})
             _raise_if_the_serve_cost_the_compile(turn.lost, turn.n, "Interpret")
             errs = [h.get("error") for h in interpreted.reasoners if h.get("error")]
             return _empty_result(

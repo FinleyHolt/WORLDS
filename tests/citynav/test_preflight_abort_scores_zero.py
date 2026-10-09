@@ -11,6 +11,7 @@ row never flew and carries every key.
 
 from __future__ import annotations
 
+import json
 import time
 from types import SimpleNamespace
 
@@ -77,6 +78,8 @@ def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatc
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     result = _abort(kind, monkeypatch, tmp_path)
     assert result["error_kind"] == kind
+    race = json.loads((tmp_path / "compile" / "turn_0000" / "race.json").read_text())
+    assert race["interpret"]["n_launch"] == 3
     caplog.set_level(logging.ERROR, logger="benchmarks.citynav.run.preflight")
     loop = SimpleNamespace(update_compile=lambda **kw: result)
     state = SimpleNamespace(pose_xy=(5.0, 5.0), altitude_m=120.0, heading_deg=0.0)
