@@ -446,8 +446,8 @@ class SearchLoop:
     def stop_taken_back_on_failure(self, *, stop_id: str, frame_idx: int) -> Iterator[None]:
         """Hold one stop's rounds through its finalize: a stop that raises
         leaves no Reasoner turn, so each Reasoner's turns since entry, the
-        stop in its history and the rankings it folded are taken back. The
-        stop's frame and masks are released either way."""
+        stop in its history and the rankings it folded are taken back. A
+        failed stop's frame and masks are released."""
         with self._lock:
             s = self.state
             turns = {rid: len(r.messages) for rid, r in s.reasoners.items() if r is not None}
@@ -464,10 +464,8 @@ class SearchLoop:
                 s.reasoner_candidates.clear()
                 s.reasoner_candidates.update(candidates)
                 s.stop_round_seq = seq
-            raise
-        finally:
-            with self._lock:
                 s.perception_by_step.pop(int(frame_idx), None)
+            raise
 
     # ------------------------------------------------------------------ #
     # Algorithm 1 lines 11-15: the Judge and the ladder below it
