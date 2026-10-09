@@ -66,7 +66,7 @@ class CompileWorkdir:
 
     def write_one_finalized(self, h: dict) -> None:
         """Write one Reasoner's finalized dict; underscore-prefixed keys
-        (the live Reasoner) stay in memory."""
+        (the live Reasoner and its Interpret plan) stay in memory."""
         rid = int(h["reasoner_id"])
         payload = {k: v for k, v in h.items() if not k.startswith("_")}
         json_path = self.turn_root() / "finalized" / f"r{rid}.json"

@@ -542,15 +542,16 @@ def reasoner_record(
     target_habitat: str = "",
 ) -> dict:
     """One Reasoner's ``finalized/r<rid>.json`` as the compiler writes it
-    (``compiler.run_ground_and_ask`` over ``_finalize_reasoner``): its parse tree's SAM
-    concepts, the receipt's target noun, the tour plan's receipt bindings
+    (``compiler.run_ground_and_ask`` over ``_finalize_reasoner``): the
+    receipt's target noun, the tour plan's receipt bindings
     (``{"name", "status", "reason", "candidates": [{"feature_id", "reason"}]}``),
     observations (``{"target_fid", "question_ids"}``) and question forest
     (``{"id", "kind", "text", "referent_fid", ...}``), each leaf with the
-    axis and class list ``question_tree._check_leaf`` always gives it."""
+    axis and class list ``question_tree._check_leaf`` always gives it; and,
+    under ``parse_tree``, the SAM concepts its Interpret row holds, which
+    :func:`arm_compiled` unions."""
     return {
         "reasoner_id": int(rid),
-        "seed": None,
         "parse_tree": {
             "target_noun": target_noun,
             "target_habitat": target_habitat,
@@ -586,7 +587,7 @@ def arm_compiled(loop, instruction: str, records: list[dict]) -> None:
     lineup = {}
     for rid, rec in kept.items():
         reasoner = Reasoner(vllm_url=endpoint.vllm_url, model=endpoint.model, api_key=endpoint.api_key,
-                            seed=rec.get("seed"), reasoner_index=rid,
+                            reasoner_index=rid,
                             sensor_description=endpoint.sensor_description,
                             examiner_enabled=loop._cfg.examiner_enabled)
         reasoner.append_user(

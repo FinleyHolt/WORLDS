@@ -22,7 +22,7 @@ from worlds.search.reasoning.workdir import CompileWorkdir
 @pytest.fixture
 def finalized(tmp_path) -> dict:
     plan = {"target_noun": "industrial building"}
-    fin = _finalize_reasoner(1, plan, seed=0)
+    fin = _finalize_reasoner(1, plan)
     fin["tour_plan_receipt"] = {"bindings": [
         {"name": "Holford Drive", "status": "resolved", "candidates": [{"feature_id": "roads_1"}]},
         {"name": "industrial building", "status": "resolved",

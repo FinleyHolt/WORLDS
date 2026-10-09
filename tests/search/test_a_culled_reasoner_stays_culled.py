@@ -29,12 +29,12 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     slow worker's Ground and Ask returns."""
     finished = threading.Event()
 
-    def ground_and_ask(interpreted, *, ctx, reasoner_id, seed, cancel_event, sam_concept_union, delta_intel,
+    def ground_and_ask(interpreted, *, ctx, reasoner_id, cancel_event, sam_concept_union, delta_intel,
                        examiner_enabled):
         if reasoner_id == slow:
             time.sleep(0.3)  # its last call returned; the cull lands before it ends
         try:
-            return {"reasoner_id": reasoner_id, "seed": seed, "error": None, "tour_plan_receipt": {"bindings": []},
+            return {"reasoner_id": reasoner_id, "error": None, "tour_plan_receipt": {"bindings": []},
                     "tour_plan_observations": [{"target_fid": "parking_0", "question_ids": ["q1"]}],
                     "questions": [LEAF]}, None
         finally:
@@ -50,7 +50,7 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     turn = C._Turn(inp=None, instruction="car", n=2, seed_base=0, workdir=workdir)
     interpreted = C._Interpreted(
         outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)},
-        reasoners=[{"reasoner_id": i, "seed": i, "parse_tree": {"target_noun": "car"}} for i in (0, 1)],
+        reasoners=[{"reasoner_id": i, "parse_tree": {"target_noun": "car"}} for i in (0, 1)],
         faults={})
     records = compiler._phase_ground_and_ask(turn, interpreted, sam_concept_union=["car"], delta_intel=None)
     return records, workdir, finished

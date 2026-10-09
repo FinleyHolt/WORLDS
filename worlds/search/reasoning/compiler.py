@@ -71,8 +71,8 @@ log = logging.getLogger(__name__)
 
 
 def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
-    """The parse-tree fields of an Interpret plan that a compile's records
-    carry (read by the concept union and the log).
+    """The parse-tree fields of an Interpret plan that its Interpret row
+    carries (read by the concept union and the log).
     """
     return {
         "target_noun": interpret_plan.get("target_noun") or "",
@@ -81,29 +81,20 @@ def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
     }
 
 
-def _interpret_row(rid: int, seed: int | None, plan: dict | None, *, error: str | None) -> dict:
+def _interpret_row(rid: int, plan: dict | None, *, error: str | None) -> dict:
     """One Reasoner's row out of Interpret: its parse tree (``None`` when
     Interpret failed, with ``error`` saying why)."""
     return {
         "reasoner_id": rid,
-        "seed": seed,
         "parse_tree": _interpret_to_parse_tree_stub(plan) if plan is not None else None,
         "error": error,
     }
 
 
-def _finalize_reasoner(
-    reasoner_id: int,
-    interpret_plan: dict,
-    *,
-    seed: int | None,
-) -> dict:
+def _finalize_reasoner(reasoner_id: int, interpret_plan: dict) -> dict:
     """The base of a Reasoner's finalized record."""
-    parse_tree_view = _interpret_to_parse_tree_stub(interpret_plan)
     return {
         "reasoner_id": reasoner_id,
-        "seed": seed,
-        "parse_tree": parse_tree_view,
         "receipt": {
             "target_noun": interpret_plan.get("target_noun") or "",
             "target_habitat": interpret_plan.get("target_habitat") or "",
@@ -114,24 +105,19 @@ def _finalize_reasoner(
 
 def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan (it
-    raised, or had no Interpret); the broken filter drops it. Its parse
-    tree stays."""
+    raised, or had no Interpret); the broken filter drops it."""
     return {
         "reasoner_id": rid,
-        "seed": h.get("seed"),
-        "parse_tree": h.get("parse_tree"),
         "error": error,
     }
 
 
 def _cancelled_record(h: dict, *, reason: str) -> dict:
     """The record of a Reasoner the race cancelled, shaped like a dropped
-    one (``dropped=True``, no observations), with its parse tree."""
+    one (``dropped=True``, no observations)."""
     rid = int(h["reasoner_id"])
     return {
         "reasoner_id": rid,
-        "seed": h.get("seed"),
-        "parse_tree": h.get("parse_tree"),
         "dropped": True,
         "dropped_reason": reason,
         "error": f"dropped: {reason}",
@@ -144,7 +130,6 @@ def run_ground_and_ask(
     *,
     ctx: ToolContext,
     reasoner_id: int,
-    seed: int | None = None,
     cancel_event: threading.Event | None = None,
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
@@ -159,9 +144,10 @@ def run_ground_and_ask(
     ``delta_intel`` (a follow-on operator report) continues the live
     Reasoner's conversation from a prior compile.
 
-    The record carries the plan's receipt, observations, question forest
-    and Interpret plan, plus the live Reasoner under an underscore key the
-    workdir writer drops (the search loop arms the stops from them). A
+    The record carries the plan's receipt, observations and question
+    forest, plus the live Reasoner and its Interpret plan under underscore
+    keys the workdir writer drops (the search loop arms the stops from
+    them). A
     dropped Reasoner's record has ``dropped`` / ``dropped_reason`` and no
     observations.
     """
@@ -193,7 +179,7 @@ def run_ground_and_ask(
         log.warning("%s dropped: %s", rid_tag, drop.reason)
         dropped = drop
         receipt, observations, questions = None, [], []
-    finalized = _finalize_reasoner(reasoner_id, interpreted.plan, seed=seed)
+    finalized = _finalize_reasoner(reasoner_id, interpreted.plan)
     finalized["tour_plan_receipt"] = receipt
     finalized["tour_plan_observations"] = observations
     finalized["questions"] = list(questions)
@@ -541,14 +527,11 @@ class WorldsCompiler:
                 cell_size_m=float(turn.inp.cell_size_m),
             )
 
-            def _seed(i: int) -> int:
-                return (turn.seed_base + i) & 0x7FFFFFFF
-
             def _run_one(
                 i: int, cancel_event: threading.Event
             ) -> tuple[int, InterpretOutput | None, dict]:
                 t0 = time.monotonic()
-                seed = _seed(i)
+                seed = (turn.seed_base + i) & 0x7FFFFFFF
                 try:
                     interpreted = run_interpret(
                         instruction=turn.instruction,
@@ -571,7 +554,7 @@ class WorldsCompiler:
                     )
                     if is_transient_infra(e):
                         faults[i] = e
-                    return i, None, _interpret_row(i, seed, None, error=f"interpret: {e}")
+                    return i, None, _interpret_row(i, None, error=f"interpret: {e}")
                 stub = _interpret_to_parse_tree_stub(interpreted.plan)
                 log.info(
                     "reasoner %d interpret: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
@@ -581,14 +564,14 @@ class WorldsCompiler:
                     len(stub.get("sam_concepts", [])),
                     (time.monotonic() - t0) * 1000,
                 )
-                return i, interpreted, _interpret_row(i, seed, interpreted.plan, error=None)
+                return i, interpreted, _interpret_row(i, interpreted.plan, error=None)
 
             race_results, self._last_interpret_race = wait_first_m_under_deadline(
                 label="interpret",
                 items=list(range(turn.n)),
                 run_one=_run_one,
                 on_cancel=lambda idx, reason: (
-                    idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
+                    idx, None, _interpret_row(idx, None, error=reason)
                 ),
                 is_valid=lambda r: r[1] is not None,
                 deadline_s=self.interpret_deadline_s,
@@ -620,7 +603,7 @@ class WorldsCompiler:
         for rid, reasoner in reuse_reasoners.items():
             plan = dict(reuse_plans.get(rid) or {})
             outputs[rid] = InterpretOutput(plan=plan, reasoner=reasoner)
-            reasoners.append(_interpret_row(rid, reasoner.seed, plan, error=None))
+            reasoners.append(_interpret_row(rid, plan, error=None))
         log.info(
             "Follow-on turn: reusing %d persistent reasoner(s) %s (Interpret "
             "skipped)",
@@ -681,7 +664,6 @@ class WorldsCompiler:
                     interpreted.outputs[rid],
                     ctx=ctxs_by_rid[rid],
                     reasoner_id=rid,
-                    seed=h.get("seed"),
                     cancel_event=cancel_event,
                     sam_concept_union=sam_concept_union,
                     delta_intel=delta_intel,
