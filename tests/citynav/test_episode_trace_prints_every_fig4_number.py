@@ -43,7 +43,7 @@ def root(tmp_path):
         _verdict("near_0", ["q1"], [], ["q2"], 0.8), _verdict("far_0", [], ["q1"], [], 0.7)]})
     judge_pass(w, 0, {0: ["near_0", "far_0"], 1: ["far_0"], 2: ["near_0"]}, {"near_0": NEAR, "far_0": FAR},
                {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "far_0"}]})
-    judge_pass(w, 1, {0: ["near_0"], 1: ["far_0"], 2: ["near_0"]}, {"near_0": NEAR, "far_0": FAR},
+    judge_pass(w, 2, {0: ["near_0"], 1: ["far_0"], 2: ["near_0"]}, {"near_0": NEAR, "far_0": FAR},
                {"terminal": "submit_final_target", "target_fid": "near_0", "commit_path": "judge",
                 "world_xy_resolved": list(NEAR)}, commit=True)
     return finish_run(tmp_path)
@@ -63,10 +63,11 @@ def test_every_number_of_the_trace(root, capsys):
          "confidence": 0.7, "satisfying_fid": None},
     ]
     first, last = t["judge"]
-    assert first == {"pass": 0, "terminal": "request_second_pass", "target_fid": None,
+    # Passes are numbered in order, whatever extension index their file carries.
+    assert first == {"pass": 1, "terminal": "request_second_pass", "target_fid": None,
                      "revisit": ["far_0"], "votes": {"near_0": 2, "far_0": 1}, "commit_path": None}
-    assert (last["terminal"], last["target_fid"], last["votes"]) == (
-        "submit_final_target", "near_0", {"near_0": 2, "far_0": 1})
+    assert (last["pass"], last["terminal"], last["target_fid"], last["votes"]) == (
+        2, "submit_final_target", "near_0", {"near_0": 2, "far_0": 1})
     assert t["commit"] == {"fid": "near_0", "commit_path": "judge", "xy": list(NEAR), "distance_m": 2.4}
     assert t["distances"] == {"far_0": 70.8, "near_0": 2.4}
 
@@ -74,6 +75,7 @@ def test_every_number_of_the_trace(root, capsys):
     out = capsys.readouterr().out
     assert "pre-flight votes (rank 0 of 3 retained of 4 launched): near_0=2, far_0=1" in out
     assert "near_0 (2.4 m)" in out and "far_0 (70.8 m)" in out
+    assert "Judge pass 2: submit_final_target near_0 (2.4 m)" in out
     assert "Examiner at turn 0 stop_000: near_0 PASS 1 FAIL 0 UNKNOWN 1 (confidence 0.80)" in out
 
 

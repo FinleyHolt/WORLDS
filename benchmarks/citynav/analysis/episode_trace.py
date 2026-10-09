@@ -12,7 +12,8 @@ Read off the attempt ``rows`` picks as the episode's result:
                ``target_fid`` its plans request, anchors included) and stops
   Examiner     per graded candidate at every stop (``stop_round.json``): its
                PASS / FAIL / UNKNOWN counts and confidence
-  Judge        every pass (``flight/judge/extension_<n>.json``): its terminal,
+  Judge        every pass (``flight/judge/extension_<n>.json``), numbered
+               from 1 in order: its terminal,
                the fid it named or the objects it asked to revisit, the
                rank-0 votes it read, and the tier that answered
   commit       the committed fid, its tier, where it grounds and its
@@ -90,7 +91,7 @@ def trace(root: Path, eid: str, tiles: Path) -> dict:
 
     logged: dict = {}
     judge = []
-    for n, path in judge_passes(workdir):
+    for n, (_, path) in enumerate(judge_passes(workdir), start=1):
         record = _json(path)
         logged.update({f: xy for f, xy in (record.get("candidate_world_xy") or {}).items() if xy})
         decision = record.get("decision") or {}

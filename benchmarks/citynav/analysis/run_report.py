@@ -401,14 +401,27 @@ _PASS = re.compile(r"^extension_(\d+)\.json$")
 
 def judge_passes(workdir: Path) -> list[tuple[int, Path]]:
     """``(n, path)`` per Judge record of the attempt,
-    ``flight/judge/extension_<n>.json``, by ascending ``n`` (the extensions
-    used before that pass)."""
+    ``flight/judge/extension_<n>.json``, by ascending ``n``."""
     found = []
     for p in (workdir / "flight" / "judge").glob("extension_*.json"):
         m = _PASS.match(p.name)
         if m:
             found.append((int(m.group(1)), p))
     return sorted(found)
+
+
+def extensions_flown(passes: list[tuple[int, Path]]) -> int:
+    """How many of ``passes`` asked for another pass and placed a stop to
+    fly (``request_second_pass`` with a non-empty ``viewpoints_to_revisit``,
+    the objects the graph placed)."""
+    flown = 0
+    for _, path in passes:
+        try:
+            decision = json.loads(path.read_text()).get("decision") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        flown += decision.get("terminal") == "request_second_pass" and bool(decision.get("viewpoints_to_revisit"))
+    return flown
 
 
 def _stratum(out: dict, key: str, a) -> None:
@@ -419,14 +432,14 @@ def _stratum(out: dict, key: str, a) -> None:
 
 def judge_lines(root: Path, episodes: dict) -> tuple[dict, dict]:
     """``(extensions, tiers)``: scored episodes and successes by the
-    extensions the Judge used (the highest pass index on disk; ``no pass``
-    without one), and by the tier that committed (the row's ``commit_path``
+    extensions the Judge flew (:func:`extensions_flown`; ``no pass``
+    without a pass on disk), and by the tier that committed (the row's ``commit_path``
     after its last ``:``)."""
     extensions: dict[str, dict[str, int]] = {}
     tiers: dict[str, dict[str, int]] = {}
     for a in episodes.values():
         passes = judge_passes(root / str(a.row.get("workdir") or ""))
-        _stratum(extensions, str(passes[-1][0]) if passes else "no pass", a)
+        _stratum(extensions, str(extensions_flown(passes)) if passes else "no pass", a)
         _stratum(tiers, str(a.row.get("commit_path") or "none").rsplit(":", 1)[-1], a)
     ordered = dict(sorted(extensions.items(), key=lambda kv: (kv[0] == "no pass", kv[0])))
     return ordered, dict(sorted(tiers.items(), key=lambda kv: (-kv[1]["n"], kv[0])))
