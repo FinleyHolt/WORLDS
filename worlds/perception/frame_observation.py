@@ -65,8 +65,7 @@ def live_observation(
             f"live_observation: altitude {altitude_m} is not above the tile floor {ground_z_m}"
         )
     if corners_xy is not None:
-        given = [(float(p[0]), float(p[1])) for p in corners_xy]
-        rgb, depth, corners = _rectified(rgb, given, height_m, factor)
+        rgb, depth, corners = _rectified(rgb, list(corners_xy), height_m, factor)
         return Observation(
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
