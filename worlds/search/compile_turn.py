@@ -91,68 +91,52 @@ def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
     return reasoners_by_rid, plans_by_rid
 
 
-def record_target(state: Any, receipt: dict | None) -> None:
-    """The receipt's target noun, recorded for the pre-flight candidates; a
-    receipt that leaves it empty keeps what the state holds. Caller holds
-    the lock."""
-    receipt = receipt or {}
-    if receipt.get("target_noun"):
-        state.last_target_noun = str(receipt["target_noun"])
-
-
-def arm(state: Any, lineup: dict[int, tuple[Any, dict]], *, alive_rids: set[int]) -> None:
-    """Replace the state's Reasoners with ``lineup``, each id's live
-    Reasoner and finalized record: its conversation, a fresh stop history,
-    a copy of its record, and its observations and question forest. The
-    ids in ``alive_rids`` are alive. Caller holds the lock."""
-    s = state
-    s.reasoners = {rid: reasoner for rid, (reasoner, _) in lineup.items()}
-    s.reasoner_stop_history = {rid: [] for rid in lineup}
-    s.reasoner_finalized = {rid: dict(rec) for rid, (_, rec) in lineup.items()}
-    s.reasoner_alive_rids = set(lineup) & alive_rids
-    s.reasoner_observations = {
-        rid: [dict(o) for o in rec.get("tour_plan_observations") or [] if isinstance(o, dict)]
-        for rid, (_, rec) in lineup.items()
-    }
-    s.reasoner_questions = {
-        rid: [dict(q) for q in rec.get("questions") or [] if isinstance(q, dict)]
-        for rid, (_, rec) in lineup.items()
-    }
-
-
 def arm_reasoners(state: Any, result: dict, *, instruction: str, turn: int) -> None:
     """Fold compile turn ``turn``'s result into the state. Caller holds the lock.
 
     A turn that kept a Reasoner, without error, counts as a compile of
-    ``instruction``, and ``compile_seq`` names it. Every Reasoner returned with a persistent conversation
-    is armed (:func:`arm`); the ones the race kept are alive. A turn that
-    kept none while Reasoners are alive leaves them armed, with the tour
-    they planned.
+    ``instruction``, and ``compile_seq`` names it. The receipt's target noun
+    is recorded for the pre-flight candidates (a receipt that leaves it
+    empty keeps what the state holds). Every Reasoner returned with a
+    persistent conversation is armed: its conversation, a fresh stop
+    history, a copy of its record, and its observations and question
+    forest; the ones the race kept are alive. A turn that kept none while
+    Reasoners are alive leaves them armed, with the tour they planned.
     """
     s = state
     ensemble = result.get("ensemble") or {}
-    reasoners_payload = result.get("reasoners") or []
-    if not (ensemble.get("alive_rids") or []) and s.reasoner_alive_rids:
+    alive_rids = {int(rid) for rid in (ensemble.get("alive_rids") or [])}
+    if not alive_rids and s.reasoner_alive_rids:
         return
 
-    if (ensemble.get("alive_rids") or []) and not result.get("error"):
+    if alive_rids and not result.get("error"):
         s.compile_seq = int(turn) + 1
         s.last_intel_text = instruction
 
-    record_target(s, result.get("receipt"))
+    receipt = result.get("receipt") or {}
+    if receipt.get("target_noun"):
+        s.last_target_noun = str(receipt["target_noun"])
 
     s.stop_round_seq = 0
-    arm(
-        s,
-        {
-            int(rec["reasoner_id"]): (rec["_persistent_reasoner"], rec)
-            for rec in reasoners_payload
-            if isinstance(rec, dict)
-            and rec.get("reasoner_id") is not None
-            and rec.get("_persistent_reasoner") is not None
-        },
-        alive_rids={int(rid) for rid in (ensemble.get("alive_rids") or [])},
-    )
+    lineup = {
+        int(rec["reasoner_id"]): rec
+        for rec in result.get("reasoners") or []
+        if isinstance(rec, dict)
+        and rec.get("reasoner_id") is not None
+        and rec.get("_persistent_reasoner") is not None
+    }
+    s.reasoners = {rid: rec["_persistent_reasoner"] for rid, rec in lineup.items()}
+    s.reasoner_stop_history = {rid: [] for rid in lineup}
+    s.reasoner_finalized = {rid: dict(rec) for rid, rec in lineup.items()}
+    s.reasoner_alive_rids = set(lineup) & alive_rids
+    s.reasoner_observations = {
+        rid: [dict(o) for o in rec.get("tour_plan_observations") or [] if isinstance(o, dict)]
+        for rid, rec in lineup.items()
+    }
+    s.reasoner_questions = {
+        rid: [dict(q) for q in rec.get("questions") or [] if isinstance(q, dict)]
+        for rid, rec in lineup.items()
+    }
     if s.reasoners:
         log.info(
             "Persistent reasoners armed: %s",

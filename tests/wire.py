@@ -573,10 +573,11 @@ def reasoner_record(
 def arm_compiled(loop, instruction: str, records: list[dict]) -> None:
     """Arm ``loop`` as a compile of ``instruction`` that kept ``records``
     leaves it: the records' concept union on the state and the segmenter,
-    one Reasoner per record a compile keeps (``compiler._is_alive_finalized``)
-    seeded with the instruction and the union in place of its planning
-    round's transcript, the target noun, and the instruction compiled."""
-    from worlds.search.compile_turn import arm, record_target
+    and, through ``compile_turn.arm_reasoners``, one Reasoner with an empty
+    conversation per record a compile keeps
+    (``compiler._is_alive_finalized``), the target noun, and the
+    instruction compiled."""
+    from worlds.search.compile_turn import arm_reasoners
     from worlds.search.reasoning.compiler import _is_alive_finalized
     from worlds.search.reasoning.concept_union import concept_union
     from worlds.search.reasoning.reasoner_agent import Reasoner
@@ -584,28 +585,15 @@ def arm_compiled(loop, instruction: str, records: list[dict]) -> None:
     union = concept_union([rec["parse_tree"] for rec in records])
     kept = {int(rec["reasoner_id"]): json.loads(json.dumps(rec)) for rec in records if _is_alive_finalized(rec)}
     endpoint, s = loop._compiler, loop.state
-    lineup = {}
     for rid, rec in kept.items():
-        reasoner = Reasoner(vllm_url=endpoint.vllm_url, model=endpoint.model, api_key=endpoint.api_key,
-                            reasoner_index=rid,
-                            sensor_description=endpoint.sensor_description,
-                            examiner_enabled=loop._cfg.examiner_enabled)
-        reasoner.append_user(
-            "RESUMED MISSION CONTEXT -- you already completed the "
-            "pre-takeoff planning round of this search. Continue from "
-            "here: the drone is now flying the tour you planned, and each "
-            "following packet is one stop.\n\n"
-            "--- Operator instruction ---\n"
-            f"{instruction.strip()}\n\n"
-            "--- The concept union the segmenter is prompted with ---\n"
-            f"sam_concepts: {', '.join(union)}"
-        )
-        lineup[rid] = (reasoner, rec)
+        rec["_persistent_reasoner"] = Reasoner(
+            vllm_url=endpoint.vllm_url, model=endpoint.model, api_key=endpoint.api_key, reasoner_index=rid,
+            sensor_description=endpoint.sensor_description, examiner_enabled=loop._cfg.examiner_enabled)
     with loop._lock:
-        s.last_intel_text, s.sam_concepts, s.compile_seq = instruction, list(union), max(int(s.compile_seq), 1)
-        arm(s, lineup, alive_rids=set(kept))
-        if kept:
-            record_target(s, kept[min(kept)].get("receipt"))
+        s.sam_concepts = list(union)
+        arm_reasoners(s, {"ensemble": {"alive_rids": sorted(kept)}, "reasoners": list(kept.values()),
+                          "receipt": kept[min(kept)]["receipt"] if kept else None},
+                      instruction=instruction, turn=0)
     if loop._sam_concept_setter is not None:
         loop._sam_concept_setter(list(union))
 

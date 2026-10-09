@@ -2,7 +2,7 @@
 
 A Reasoner whose receipt leaves its target noun empty is read at the binding
 the compile's own noun names: the lowest retained Reasoner's
-(``compile_turn.record_target`` keeps that receipt's noun on the state, and
+(``compile_turn.arm_reasoners`` keeps that receipt's noun on the state, and
 the Judge falls back to it). Vacuity floor: the binding named by that noun
 is not the first resolved one, so the first-resolved reading differs.
 """

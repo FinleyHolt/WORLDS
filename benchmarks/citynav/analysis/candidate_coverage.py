@@ -147,7 +147,7 @@ def preflight_rankings(workdir: Path) -> dict[int, list[dict]]:
     turn's ``finalized/r<i>.json``; a culled or failed Reasoner's record is
     left out (``compiler._is_alive_finalized``). A receipt with no target
     noun falls back to the compile's, the lowest retained Reasoner's
-    (``compile_turn.record_target``)."""
+    (``compile_turn.arm_reasoners``)."""
     from worlds.search.adjudication import _own_target_noun, _preflight_candidates_to_dicts
     from worlds.search.reasoning.compiler import _is_alive_finalized
 
