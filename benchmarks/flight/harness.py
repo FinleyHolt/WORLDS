@@ -141,10 +141,6 @@ class _Mission:
     cruise_z: float = 0.0
     feature_tour: FeatureTour = field(default_factory=FeatureTour.empty)
     frame_counter: int = 0
-    #: The stop whose frame is in the graph, as ``(tour_turn, cursor)``, and
-    #: its grading once made: a station's retry of a stop that failed after
-    #: the fold folds nothing, and one that failed after the grading reuses it.
-    folded: tuple[tuple[int, int], Any] | None = None
     turns: int = 0
     #: The last compile turn landed; each compile lands the next.
     last_turn: int = -1
@@ -317,11 +313,10 @@ class FlightHarness:
         self._set_pose(pose)
         k = m.frame_counter
 
-        t0 = time.perf_counter()
-        obs = self._observe(frame_rgb, frame_corners_xy)
-        detections = self._detect(obs)
-        key = (m.tour_turn, cursor)
-        if m.folded is None or m.folded[0] != key:
+        try:
+            t0 = time.perf_counter()
+            obs = self._observe(frame_rgb, frame_corners_xy)
+            detections = self._detect(obs)
             tracked = project_and_stamp_ortho_detections(
                 detections, rgb=obs.rgb,
             )
@@ -333,35 +328,31 @@ class FlightHarness:
             )
             m.state.detected_nodes_by_stop.append(_detected_nodes(m.state.graph))
             write_detected_graph(state=m.state, search_loop=sl)
-            m.folded = (key, None)
-        m.state.perception_s += time.perf_counter() - t0
-        m.state.belief_snapshot = sl.snapshot()
+            m.state.perception_s += time.perf_counter() - t0
+            m.state.belief_snapshot = sl.snapshot()
 
-        # The stop's questions ride on the stop, a Judge's appended stop's
-        # included, as in the bench.
-        prep = m.folded[1]
-        if prep is None:
+            # The stop's questions ride on the stop, a Judge's appended stop's
+            # included, as in the bench.
             prep = sl.advance_at_stop_prep(
                 stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
                 heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
                 operator_intel=m.instruction, frame_idx=k,
             )
-            m.folded = (key, prep)
-        alive = sl.alive_reasoner_ids()
-        replies: dict[int, Any] = {}
-        for rid in alive:
-            reply, _packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
-            if reply is not None:
-                replies[rid] = reply
-        sl.advance_at_stop_finalize(
-            prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
-        )
-        self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
-
-        # Completed: the stop is a visit (a station's retry of a failed one is not).
-        m.state.record_visit()
-        m.frame_counter += 1
-        m.feature_tour.cursor = cursor + 1
+            replies: dict[int, Any] = {}
+            for rid in sl.alive_reasoner_ids():
+                reply, _packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
+                if reply is not None:
+                    replies[rid] = reply
+            sl.advance_at_stop_finalize(
+                prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
+            )
+            self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
+            # A stop whose round completed is a visit.
+            m.state.record_visit()
+        finally:
+            # A stop is flown once: a failed one is consumed as a completed one is.
+            m.frame_counter += 1
+            m.feature_tour.cursor = cursor + 1
         if m.feature_tour.cursor < len(m.feature_tour.viewpoints):
             return Decision("next", tour=self.remaining())
         return self._judge()

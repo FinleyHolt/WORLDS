@@ -220,50 +220,30 @@ def test_a_fault_in_the_forced_judge_closes_the_mission_and_raises(tmp_path, mon
     assert h.mission is None and row["commit_path"] == COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
 
 
-def test_a_stop_the_segmenter_failed_is_no_visit(tmp_path, monkeypatch):
-    # The station retries a failed at_stop; only the stop that was observed
-    # counts as a step.
-    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+def test_a_stop_the_segmenter_failed_is_consumed_and_is_no_visit(tmp_path, monkeypatch):
+    # A failed at_stop is final: the tour's next stop is the one after it,
+    # and only a stop whose round completed is a visit.
+    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
     monkeypatch.setattr(H, "SAM_RETRY_S", 0.0)
-    detect = h.mission.perception.detect
 
     def out(obs):
         raise SamServerOutage("down")
 
-    h.mission.perception.detect = out
-    for _ in range(2):
-        with pytest.raises(SamServerOutage):
-            h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
-    assert h.mission.state.visited_xy == [(0.0, 0.0)] and h.mission.feature_tour.cursor == 0
-    h.mission.perception.detect = detect
-    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
-    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
-
-
-def test_a_stop_retried_after_its_examiner_failed_is_one_visit_and_one_fold(tmp_path, monkeypatch):
-    # The frame was folded before the Examiner raised; the station's retry
-    # completes the stop without folding it again, and only then is it a visit.
-    h, engine = _harness(tmp_path, monkeypatch, [])
-    prep = engine.advance_at_stop_prep
-
-    def fails_once(**kw):
-        engine.advance_at_stop_prep = prep
-        raise RuntimeError("examiner 500")
-
-    engine.advance_at_stop_prep = fails_once
-    with pytest.raises(RuntimeError):
+    detect, h.mission.perception.detect = h.mission.perception.detect, out
+    with pytest.raises(SamServerOutage):
         h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
-    assert h.mission.state.visited_xy == [(0.0, 0.0)]
-    assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
-    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
-    assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1", "finalize"]
+    assert h.mission.feature_tour.cursor == 1 and [s.stop_id for s in h.remaining().stops] == ["stop_001"]
+    assert h.mission.state.visited_xy == [(0.0, 0.0)] and engine.calls == []
+    h.mission.perception.detect = detect
+    assert h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45}).kind == "commit"
+    assert h.mission.state.visited_xy == [(0.0, 0.0), (30.0, 40.0)]
+    assert engine.calls == ["update_perception@1", "prep:stop_001:frame1", "rid0", "rid1", "finalize", "judge"]
 
 
-def test_a_stop_retried_after_its_grading_reuses_the_grading(tmp_path, monkeypatch):
-    # The stop was graded (the Examiner ran, its verdicts went to the Judge's
-    # archive) before the stop round raised; the station's retry reuses that
-    # grading rather than asking the Examiner again.
-    h, engine = _harness(tmp_path, monkeypatch, [])
+def test_a_stop_that_failed_after_its_fold_is_consumed(tmp_path, monkeypatch):
+    # The frame was folded, so it is counted; the stop is no visit, and the
+    # next stop folds and grades its own frame.
+    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
     finalize = engine.advance_at_stop_finalize
 
     def fails_once(**kw):
@@ -273,27 +253,39 @@ def test_a_stop_retried_after_its_grading_reuses_the_grading(tmp_path, monkeypat
     engine.advance_at_stop_finalize = fails_once
     with pytest.raises(RuntimeError):
         h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
-    assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
+    assert h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45}).kind == "commit"
     assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1",
-                            "rid0", "rid1", "finalize"]
+                            "update_perception@1", "prep:stop_001:frame1", "rid0", "rid1", "finalize", "judge"]
+    m = h.end("commit", {"x": 31, "y": 41})["metrics"]
+    assert (m["detected_nodes_by_stop"], m["sam_frames"], m["steps_taken"]) == ([0, 0], 2, 1)
+
+
+def test_a_failed_last_stop_exhausts_the_tour(tmp_path, monkeypatch):
+    # No Judge runs at a stop that failed; the station then revises or ends.
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    h.mission.feature_tour.cursor = 1
+    prep = engine.advance_at_stop_prep
+
+    def fails(**kw):
+        prep(**kw)
+        raise RuntimeError("examiner 500")
+
+    engine.advance_at_stop_prep = fails
+    with pytest.raises(RuntimeError):
+        h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45})
+    assert h.remaining().stops == [] and "judge" not in engine.calls
+    with pytest.raises(RuntimeError, match="exhausted"):
+        h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45})
+    assert h.end("abort")["metrics"]["steps_taken"] == 0
 
 
 def test_a_flown_row_carries_the_benchs_engine_costs(tmp_path, monkeypatch):
     # As a bench row: the detected nodes after each fold, the frames
     # segmented and their seconds, what the transport cost, and the
     # detected graph on disk, so the run's readers read a flight root as
-    # they read a bench one. A retried stop folds, and counts, once.
-    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    # they read a bench one.
+    h, _engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
     h.mission.reasoners_lost_to_transport = 1
-    finalize = engine.advance_at_stop_finalize
-
-    def fails_once(**kw):
-        engine.advance_at_stop_finalize = finalize
-        raise RuntimeError("stop record unwritable")
-
-    engine.advance_at_stop_finalize = fails_once
-    with pytest.raises(RuntimeError):
-        h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
     h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
     m = h.end("commit", {"x": 31, "y": 41})["metrics"]
     assert (m["detected_nodes_by_stop"], m["sam_frames"], m["detected_nodes"]) == ([0], 1, 0)
