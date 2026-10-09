@@ -8,7 +8,11 @@ in this order:
   crashed              the attempt raised and landed as a scored failure
   preflight_abort      no commit and no flight (``run_report.is_preflight_abort``)
   navigation           the committed point lies inside the ring
-                       (``metrics.sr_pred`` = 1) and the drone finished outside
+                       (``metrics.sr_pred`` = 1), the replay flew a commit leg
+                       to it (``descent_xy`` in ``run/compliant_trajectory.json``)
+                       and the drone finished outside
+  commit_after_replay  the committed point lies inside the ring, chosen after
+                       the replay ended (no ``descent_xy``): no leg flew to it
   no_judge_record      no ``flight/judge/extension_<n>.json`` on disk
   judge_mis_selection  a candidate ranked at the LAST Judge pass lies inside
                        the ring, and the Judge or its ladder committed elsewhere
@@ -38,6 +42,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.candidate_coverage import preflight_rankings, ranked_fids, ring_hit
+from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.analysis.rows import is_crashed, pct
 from benchmarks.citynav.analysis.run_report import is_preflight_abort, judge_passes
 from benchmarks.citynav.paths import load_env
@@ -51,6 +56,7 @@ STAGES = (
     ("lost_in_sweep", "lost in the sweep"),
     ("judge_mis_selection", "Judge mis-selection"),
     ("navigation", "navigation"),
+    ("commit_after_replay", "commit after the replay"),
     ("unresolved", "unresolved"),
     ("no_judge_record", "no Judge record"),
 )
@@ -66,7 +72,11 @@ def stage(root: Path, a, tiles: Path, radius: float) -> str:
     if is_preflight_abort(a):
         return "preflight_abort"
     if a.metrics.get("sr_pred"):
-        return "navigation"
+        traj = trajectory(root, str(row.get("workdir") or ""))
+        if traj is None:
+            raise SystemExit(f"{root}: {row.get('episode_id')} committed inside the ring but left no "
+                             f"{TRAJECTORY}; whether a leg flew to it cannot be read. Refusing")
+        return "navigation" if traj.get("descent_xy") else "commit_after_replay"
     workdir = root / str(row.get("workdir") or "")
     records = []
     for _, path in judge_passes(workdir):
