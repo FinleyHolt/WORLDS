@@ -705,7 +705,6 @@ class WorldsCompiler:
         finalized = [results_by_idx[i] for i in range(len(parseable))]
         # The race summary is keyed by parseable index; name the Reasoners.
         for key, idx_key in (
-            ("harvested_reasoners", "harvested_indices"),
             ("cancelled_reasoners", "cancelled_indices"),
             ("finished_reasoners", "finish_order"),
         ):

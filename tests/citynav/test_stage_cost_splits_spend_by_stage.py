@@ -35,10 +35,10 @@ def test_spend_splits_by_stage(tmp_path, capsys):
     llm_call(full, "judge", schema="judge_decision", usage=_u(600, 60), seconds=10.0)
     llm_call(full, "compactor", usage=_u(700, 70))
     write_json(full / "compile" / "turn_0000" / "race.json", {
-        "interpret": {"n_launch": 5, "harvested_indices": [0, 1, 2, 3, 4], "cancelled_indices": [],
+        "interpret": {"n_launch": 5, "cancelled_indices": [],
                       "valid_durations_ms": [10.0, 11.0, 12.0, 13.0], "reason": "all_done"},
-        # Slot 0 finished first with an invalid plan: harvested, but not kept.
-        "ground_and_ask": {"n_launch": 5, "harvested_indices": [0, 1, 2, 3], "cancelled_indices": [4],
+        # Slot 0 finished first with an invalid plan: not cancelled, but not kept.
+        "ground_and_ask": {"n_launch": 5, "cancelled_indices": [4],
                            "valid_durations_ms": [50.0, 60.0, 70.0], "reason": "first_m"},
     })
     # Its row books one request more than its transcript records.

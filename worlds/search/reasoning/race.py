@@ -93,13 +93,12 @@ def _summary(
     keep_m: int | None = None,
 ) -> dict[str, Any]:
     """The race's summary: launches, valid finishers' times (ms), finish
-    order, harvested and cancelled slots, and why it ended."""
+    order, cancelled slots, and why it ended."""
     summary: dict[str, Any] = {"label": label, "n_launch": n, "deadline_s": float(deadline_s)}
     if keep_m is not None:
         summary["keep_m"] = keep_m
     summary["valid_durations_ms"] = [round(d * 1000.0, 1) for d in durations]
     summary["finish_order"] = list(finish_order)
-    summary["harvested_indices"] = [i for i in range(n) if i not in cancelled_idx]
     summary["cancelled_indices"] = list(cancelled_idx)
     summary["reason"] = reason
     return summary

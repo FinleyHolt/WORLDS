@@ -4,8 +4,8 @@ The keep-first-M race keeps the first M valid plans and cancels the rest; a
 straggler whose last call had already returned when the cull landed still
 finishes its worker. The finalized records are written once, after the race,
 so the straggler's late plan never overwrites its culled record. Beside them,
-``race.json`` records each race of the turn: the Reasoners it kept and
-cancelled, the order they finished in, and why it ended.
+``race.json`` records each race of the turn: the Reasoners it cancelled,
+the order they finished in, and why it ended.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def test_the_race_is_recorded_beside_its_records(tmp_path, monkeypatch, slow):
     records, workdir, _finished = _race(tmp_path, monkeypatch, slow=slow)
     race = json.loads((workdir.turn_root() / "race.json").read_text())["ground_and_ask"]
     kept, culled = 1 - slow, slow
-    assert (race["harvested_reasoners"], race["cancelled_reasoners"]) == ([kept], [culled])
+    assert race["cancelled_reasoners"] == [culled]
     assert (race["finished_reasoners"], race["reason"], race["keep_m"]) == ([kept], "first_m", 1)
     assert records[culled]["dropped_reason"] == race["reason"]
 

@@ -4,13 +4,12 @@
 the hard deadline; with a ``keep_m`` it returns once that many valid workers
 have finished. Either way a straggler's cancel event is set (the transport's
 cancel watch aborts its request on it), the caller's ``on_cancel`` records it
-with the reason the race ended, the harvested and cancelled indices
-partition the launch, an invalid result never counts toward the quorum, and
-the valid durations are milliseconds from the race's start. Workers here are
-real threads; one that blocks waits on its own cancel event, so a race that
-never set it would hold the test for its full five seconds. Where the order
-workers finish in matters, each waits for the one before it to end, not on
-a sleep.
+with the reason the race ended, an invalid result never counts toward the
+quorum, and the valid durations are milliseconds from the race's start.
+Workers here are real threads; one that blocks waits on its own cancel
+event, so a race that never set it would hold the test for its full five
+seconds. Where the order workers finish in matters, each waits for the one
+before it to end, not on a sleep.
 """
 
 from __future__ import annotations
@@ -66,7 +65,7 @@ def test_keep_m_none_harvests_every_finisher_and_counts_only_the_valid():
     )
     wall_ms = (time.monotonic() - t0) * 1000.0
     assert summary["reason"] == "all_done" and summary["n_launch"] == 4
-    assert summary["harvested_indices"] == [0, 1, 2, 3] and summary["cancelled_indices"] == []
+    assert summary["cancelled_indices"] == []
     assert results[2] == {"idx": 2, "valid": False} and cancelled == {}
     durations = summary["valid_durations_ms"]
     assert len(durations) == 2 and all(40.0 <= d <= wall_ms + 1.0 for d in durations)
@@ -84,7 +83,7 @@ def test_keep_m_none_cancels_a_straggler_at_the_deadline():
     assert time.monotonic() - t0 < BLOCK_S  # the deadline, not the straggler, ended it
     assert events[1].is_set() and not events[0].is_set()
     assert summary["reason"] == "deadline_reached"
-    assert (summary["harvested_indices"], summary["cancelled_indices"]) == ([0], [1])
+    assert summary["cancelled_indices"] == [1]
     assert results[1] == {"idx": 1, "valid": False, "culled": "deadline_reached"}
     assert results[0]["valid"] and len(summary["valid_durations_ms"]) == 1
 
@@ -100,7 +99,6 @@ def test_keep_m_valid_finishers_are_kept_or_every_one_of_fewer(keep_m, kept, rea
     )
     assert summary["keep_m"] == keep_m
     assert sorted(i for i, r in results.items() if r["valid"]) == list(range(kept))
-    assert summary["harvested_indices"] == list(range(kept))
     assert summary["cancelled_indices"] == list(range(kept, 3))
     assert summary["reason"] == reason
 
@@ -125,7 +123,7 @@ def test_an_invalid_finisher_never_counts_toward_the_quorum(finish_in_order):
     )
     assert results[0] == {"idx": 0, "valid": False}  # kept as returned, not culled
     assert results[1] == {"idx": 1, "valid": True}
-    assert (summary["harvested_indices"], summary["cancelled_indices"]) == ([0, 1], [2])
+    assert summary["cancelled_indices"] == [2]
     assert events[2].is_set() and cancelled[2]["culled"] == "first_m"
     (d,) = summary["valid_durations_ms"]
     assert 140.0 <= d < 5000.0
@@ -142,7 +140,7 @@ def test_first_m_cancels_its_stragglers_at_the_deadline_with_that_reason():
     )
     assert time.monotonic() - t0 < BLOCK_S
     assert summary["reason"] == "deadline_reached"
-    assert (summary["harvested_indices"], summary["cancelled_indices"]) == ([0], [1, 2])
+    assert summary["cancelled_indices"] == [1, 2]
     assert all(events[i].is_set() for i in (1, 2))
     assert {cancelled[i]["culled"] for i in (1, 2)} == {"deadline_reached"}
     assert results[0]["valid"] and len(summary["valid_durations_ms"]) == 1
