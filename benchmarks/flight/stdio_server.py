@@ -52,6 +52,9 @@ log = logging.getLogger(__name__)
 
 
 def _num(v) -> float:
+    """A JSON number that is finite, as a float."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"{v!r} is not a number")
     v = float(v)
     if not math.isfinite(v):
         raise ValueError(f"{v} is not a finite number")

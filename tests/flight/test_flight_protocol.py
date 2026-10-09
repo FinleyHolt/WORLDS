@@ -110,6 +110,9 @@ def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop
         {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1], [1, 1], [1, 0]]},
         {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1], [1, 1], [1, "west"], [0, 0]]},
         {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1, 2], [1, 1], [1, 0], [0, 0]]},
+        {"stop_id": "stop_000", "pose": good, "frame_corners_xy": ["01", "11", "10", "00"]},
+        {"stop_id": "stop_000", "pose": {**good, "x": True}},
+        {"stop_id": "stop_000", "pose": {**good, "y": "40"}},
     ]
     lines = [{"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]},
              *({"cmd": "at_stop", **b} for b in bad),
