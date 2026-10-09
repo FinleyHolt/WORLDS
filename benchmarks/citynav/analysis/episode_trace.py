@@ -80,9 +80,11 @@ def trace(root: Path, eid: str, tiles: Path) -> dict:
         for stop in sorted(turn.glob("stop_*/stop_round.json")):
             for ov in _json(stop).get("observations_with_verdicts") or []:
                 v = ov.get("verdict") or {}
+                if not v:  # the Examiner graded nothing at this observation
+                    continue
                 examiner.append({
                     "turn": n, "stop": stop.parent.name,
-                    "fid": v.get("candidate_fid") or (ov.get("observation") or {}).get("target_fid"),
+                    "fid": v.get("candidate_fid"),
                     "passed": len(v.get("predicates_passed") or []),
                     "failed": len(v.get("predicates_failed") or []),
                     "unknown": len(v.get("predicates_unknown") or []),

@@ -2,8 +2,9 @@
 
 The pre-flight votes (each retained Reasoner's rank 0) and rankings, the
 requested map objects and stops of every compile turn, the Examiner's
-PASS / FAIL / UNKNOWN counts per graded candidate, each Judge pass, the
-commit, and every named candidate's distance to the target.
+PASS / FAIL / UNKNOWN counts per graded candidate (an observation the
+Examiner graded nothing at, its verdict empty, is no line), each Judge pass,
+the commit, and every named candidate's distance to the target.
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ def root(tmp_path):
     _turn(w, 0, ["near_0", "far_0", "roads_0"], 2)
     _turn(w, 1, ["near_0"], 1)
     write_json(w / "compile" / "turn_0000" / "stop_000" / "stop_round.json", {"observations_with_verdicts": [
-        _verdict("near_0", ["q1"], [], ["q2"], 0.8), _verdict("far_0", [], ["q1"], [], 0.7)]})
+        _verdict("near_0", ["q1"], [], ["q2"], 0.8), {"observation": {"target_fid": "roads_0"}, "verdict": {}},
+        _verdict("far_0", [], ["q1"], [], 0.7)]})
     judge_pass(w, 0, {0: ["near_0", "far_0"], 1: ["far_0"], 2: ["near_0"]}, {"near_0": NEAR, "far_0": FAR},
                {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "far_0"}]})
     judge_pass(w, 2, {0: ["near_0"], 1: ["far_0"], 2: ["near_0"]}, {"near_0": NEAR, "far_0": FAR},
