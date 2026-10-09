@@ -32,7 +32,8 @@ The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
 `flight/llm/transcript.jsonl`, `compile/turn_<n>/tour.json`,
-`compile/turn_<n>/race.json`, `compile/turn_0000/finalized/r<i>.json`, `run/compliant_trajectory.json`, and a
+`compile/turn_<n>/race.json`, `compile/turn_0000/finalized/r<i>.json`,
+`compile/turn_<n>/stop_<n>/stop_round.json`, `run/compliant_trajectory.json`, and a
 baseline's `<policy>/calls.json`.
 
 ## Which reader derives which number in the paper
@@ -74,6 +75,12 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Where each miss was lost, per arm (extends Fig. 2): pre-flight abort, ground miss (no retained Reasoner's pre-flight candidate inside the ring), lost in the sweep, Judge mis-selection, navigation | `failure_stages output/full output/no_examiner output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 output/effort/worlds_* --episodes-of output/no_examiner` (`ground miss`, `lost in the sweep`, `Judge mis-selection`, `navigation`) |
 | Fig. 4 as a rate: the share of the Judge's own commits that override the Reasoners' plurality, against the pre-flight votes and the latest, with SR in each stratum, per K | `vote_override output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 --episodes-of output/reasoners_1` (`overrode the plurality`, `plurality`, `minority`, `unvoted`) |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
+
+Fig. 4 traces one episode: `episode_trace output/full <episode_id>` prints its
+pre-flight votes and rankings, every compile turn's requested map objects
+and stops, the Examiner's PASS / FAIL / UNKNOWN counts per graded candidate,
+each Judge pass, the commit, and every named candidate's distance to the
+target.
 
 `run_report` also prints the serve's prefix-cache hit rate
 (`llm_usage.cached_tokens` over `prompt_tokens`, over the rows that carry

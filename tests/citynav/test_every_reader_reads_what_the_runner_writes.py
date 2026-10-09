@@ -21,6 +21,7 @@ from benchmarks.citynav.analysis import (
     ab_report,
     arm_table,
     candidate_coverage,
+    episode_trace,
     failure_stages,
     leg_accuracy,
     replay_at_budget,
@@ -118,6 +119,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
         (stage_cost.main, [root], lambda j: (j[0]["n"], j[0]["usage_mismatch"]), (5, 0)),
         (failure_stages.main, [root], lambda j: j[0]["n"], 5),
         (vote_override.main, [root], lambda j: (j[0]["judge_commits"], j[0]["no_commit"]), (3, 2)),
+        (episode_trace.main, [root, commits["episode_id"]], lambda j: j["commit"]["fid"], COMMITTED),
     ):
         assert main([*map(str, argv), "--json"]) == 0
         assert headline(json.loads(capsys.readouterr().out)) == expected, main.__module__
