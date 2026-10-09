@@ -805,22 +805,14 @@ class WorldsCompiler:
         )
         start_xy_for_tour = (float(inp.robot_pose.x), float(inp.robot_pose.y))
 
-        # The alive records, each with its Interpret plan inline.
+        # The alive records, each with its Interpret plan.
         alive_rid_set = set(alive_rids)
-        valid_finalized = [
-            dict(h)
-            for h in finalized
-            if int(h.get("reasoner_id", -1)) in alive_rid_set
-        ]
-        for vh in valid_finalized:
-            vh["plan"] = vh["interpret_plan"]
-
+        valid_finalized = [h for h in finalized if int(h.get("reasoner_id", -1)) in alive_rid_set]
         plans = plans_from_tour_plans(finalized=valid_finalized)
-        target_nouns_by_plan: list[str | None] = []
-        for vh in valid_finalized:
-            plan_dict = vh.get("plan") if isinstance(vh.get("plan"), dict) else None
-            tn = plan_dict.get("target_noun") if plan_dict else None
-            target_nouns_by_plan.append(tn if isinstance(tn, str) else None)
+        target_nouns_by_plan = [
+            tn if isinstance(tn := h["interpret_plan"].get("target_noun"), str) else None
+            for h in valid_finalized
+        ]
         tour_stops = synthesize_tour(
             plans=plans,
             runtime_graph=inp.graph,
