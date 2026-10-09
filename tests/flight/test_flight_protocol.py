@@ -97,6 +97,28 @@ def test_a_json_line_that_is_not_an_object_is_an_error_and_the_mission_stays_ope
     assert [c[0] for c in stub.calls] == ["start", "end"]
 
 
+def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop_stands(tmp_path):
+    good = {"x": 30, "y": 40, "z": 86, "heading_deg": 0}
+    bad = [
+        {"stop_id": "stop_000", "pose": good, "frame": str(tmp_path / "missing.jpg")},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": "not base64 of an image"},
+        {"stop_id": "stop_000", "pose": {"x": "east", "y": 40}},
+        {"stop_id": "stop_000", "pose": {**good, "z": "high"}},
+        {"stop_id": "stop_000", "pose": [30, 40]},
+        {"pose": good},
+    ]
+    lines = [{"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]},
+             *({"cmd": "at_stop", **b} for b in bad),
+             {"cmd": "at_stop", "stop_id": "stop_000", "pose": good}, {"cmd": "shutdown"}]
+    stub = StubHarness(tmp_path)
+    out = io.StringIO()
+    assert serve(stub, io.StringIO("\n".join(json.dumps(x) for x in lines) + "\n"), out) == 0
+    events = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [e["event"] for e in events] == ["ready", "transcript", "tour", *["error"] * len(bad), "commit", "bye"]
+    assert all(e["detail"].startswith("at_stop:") for e in events if e["event"] == "error")
+    assert [c[0] for c in stub.calls] == ["start", "at_stop"]
+
+
 def test_the_field_config_allows_the_judge_the_controls_extensions():
     """The paper's method allows the Judge two extensions; the field config
     flies the method, so it allows the control's count."""
