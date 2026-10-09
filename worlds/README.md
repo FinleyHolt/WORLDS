@@ -178,8 +178,8 @@ and cropped from the hole-free 0.1 m/px ortho.
 
 The code names each step after the paper, and so do the served packets
 ("Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK").
-The response formats are named `stage1_plan` (Interpret) and
-`stage2_tour_plan` (Ask).
+Interpret's and Ask's response formats are named `stage1_plan` and
+`stage2_tour_plan`.
 
 | Paper term | Code name | File |
 | --- | --- | --- |
