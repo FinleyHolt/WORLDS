@@ -4,11 +4,12 @@ Every figure is over the episodes ``rows.load_scored`` scores, from the
 runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
 headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
 targets) and SR by city, pre-takeoff aborts and crashes (both scored
-failures), SR given entry, SR by selected-node provenance, SR by the extensions the Judge used
-and by the tier that committed, the cost block, and what the
-transport, the segmenter and the round deadline cost without failing an
-episode. ``--episodes-of <root>`` reports one run over another run's scored
-episodes.
+failures), SR given entry, SR by selected-node provenance, SR by the
+extensions the Judge used and by the tier that committed, upstream's NE,
+the cost block with the requests cancelled before the serve reported their
+usage (and a baseline's call modes), and what the transport, the segmenter
+and the round deadline cost without failing an episode. ``--episodes-of
+<root>`` reports one run over another run's scored episodes.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -18,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import random
 import re
@@ -428,6 +430,41 @@ def strata_text(strata: dict) -> str:
     return "  ".join(f"{k}: SR {pct(v['SR'], v['n'])}" for k, v in strata.items())
 
 
+def cancelled(episodes: dict) -> dict[str, int]:
+    """``llm_usage.cancelled`` summed, and the episodes it touched: requests
+    the method gave up on (a culled Reasoner's among them), for which the
+    serve reports no tokens."""
+    counts = [_counter(a, "llm_usage", "cancelled") for a in episodes.values()]
+    return {"total": sum(counts), "episodes": sum(1 for c in counts if c)}
+
+
+def call_modes(root: Path, episodes: dict, policy: str | None) -> dict | None:
+    """A baseline's answered calls by mode, off each attempt's
+    ``<policy>/calls.json`` (``baselines.seam.BaselineHarness.llm_json``);
+    ``None`` for the method, which writes none."""
+    if not policy or policy == "worlds":
+        return None
+    modes: Counter = Counter()
+    landed = 0
+    for a in episodes.values():
+        try:
+            calls = json.loads((root / str(a.row.get("workdir") or "") / policy / "calls.json").read_text())
+        except (OSError, ValueError):
+            continue
+        landed += 1
+        modes.update(str(c.get("mode")) for c in calls if isinstance(c, dict))
+    return {"policy": policy, "modes": dict(sorted(modes.items())), "episodes": landed,
+            "without": len(episodes) - landed}
+
+
+def navigation_error(scored: dict[str, dict]) -> dict:
+    """Upstream's NE (``metrics.NE``, the final pose's distance to the
+    target): mean and median over the scored episodes that carry it."""
+    ne = [float(m["NE"]) for m in scored.values() if isinstance(m.get("NE"), (int, float))]
+    return {"mean": round(sum(ne) / len(ne), 2) if ne else None,
+            "median": float(statistics.median(ne)) if ne else None, "n": len(ne)}
+
+
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers, every figure over ``only`` when given."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
@@ -474,7 +511,10 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "by_city": by_city(episodes),
         "provenance": provenance(episodes),
         **dict(zip(("judge_extensions", "commit_tiers"), judge_lines(root, episodes))),
+        "NE": navigation_error(scored),
         "cost": dataclasses.asdict(cost(episodes)),
+        "cancelled": cancelled(episodes),
+        "call_modes": call_modes(root, episodes, (read.manifest.get("method") or {}).get("policy")),
         "transport_costs": transport_costs(episodes),
     }
 
@@ -509,6 +549,9 @@ def render(r: dict) -> None:
     print(f"SPL = {r['SPL']:.3f} (mean over {n}; an unsuccessful episode scores 0"
           + (f"; {r['spl_missing']} successes carry no spl_pos and score 0)"
              if r["spl_missing"] else ")"))
+    if r["NE"]["n"]:
+        print(f"NE (final pose to target) mean {r['NE']['mean']:.2f} m, "
+              f"median {r['NE']['median']:.2f} m over {r['NE']['n']}")
     print(f"aborted before takeoff (no commit, never flew; scored as failures) = {r['aborted']}")
     print(f"crashed (scored as failures) = {r['crashed']}")
     print(f"no commitment = {r['no_commit']} "
@@ -525,6 +568,14 @@ def render(r: dict) -> None:
     print(f"commit tier: {strata_text(r['commit_tiers'])}")
     for line in cost_lines(r["cost"]):
         print(line)
+    print(f"cancelled requests (no usage reported for them) = {r['cancelled']['total']:,} "
+          f"over {r['cancelled']['episodes']:,} episodes")
+    modes = r["call_modes"]
+    if modes is not None:
+        total = sum(modes["modes"].values())
+        print(f"call modes ({modes['policy']}/calls.json, {total:,} calls over "
+              f"{modes['episodes']:,} episodes, {modes['without']:,} episodes without one): "
+              + _rows.histogram_text(modes["modes"]))
     for line in transport_cost_lines(r["transport_costs"]):
         print(line)
 
