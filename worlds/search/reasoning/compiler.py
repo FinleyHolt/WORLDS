@@ -147,9 +147,8 @@ def run_ground_and_ask(
     The record carries the plan's receipt, observations and question
     forest, plus the live Reasoner and its Interpret plan under underscore
     keys the workdir writer drops (the search loop arms the stops from
-    them). A
-    dropped Reasoner's record has ``dropped`` / ``dropped_reason`` and no
-    observations.
+    them). A dropped Reasoner's record has ``dropped`` / ``dropped_reason``
+    and no observations.
     """
     reasoner = interpreted.reasoner
     # Rebind the persistent Reasoner to this race's cancel event.
