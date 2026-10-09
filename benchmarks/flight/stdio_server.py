@@ -20,9 +20,17 @@ newline-delimited JSON:
     out  {"event": "commit", "fid", "name", "xy", "commit_path"}   fly to xy and hold; then "end"
     out  {"event": "ended", "row": {...}}             the mission closed (after "end", or with no commit)
     out  {"event": "transcript", "kind", "said", ...}  as the harness says it
-    out  {"event": "fatal", "cmd", "detail"}          the command failed; a failed start closes the mission it opened, and an end whose forced Judge failed closes it with no row; after any other the mission stays open at the pose the command reported: a failed tasking keeps the tour being flown, and a failed at_stop has consumed its stop, and one that failed before its round finalized left no Reasoner turn (its detections, Examiner verdicts and graph checks stand), so the next at_stop is the tour's next stop (past the last, a tasking or end follows); an at_stop whose forced Judge failed closed the mission with no row
-    out  {"event": "error", "detail"}                 a line that is not a JSON object, an unknown cmd, or an at_stop whose stop_id, pose, frame or frame_corners_xy cannot be read; the mission is untouched (an at_stop's stop stands)
+    out  {"event": "fatal", "cmd", "detail"}          the harness failed the command; a failed start closes the mission it opened, and an end whose forced Judge failed closes it with no row; after any other the mission stays open at the pose the command reported: a failed tasking keeps the tour being flown, and a failed at_stop has consumed its stop, and one that failed before its round finalized left no Reasoner turn (its detections, Examiner verdicts and graph checks stand), so the next at_stop is the tour's next stop (past the last, a tasking or end follows); an at_stop whose forced Judge failed closed the mission with no row
+    out  {"event": "error", "detail"}                 a line that is not a JSON object, an unknown cmd, or a command a field of which does not decode; nothing changes
     out  {"event": "bye"}                             after shutdown
+
+Every command's fields are decoded before the harness runs it: a number
+is a finite JSON number, a pair ``[x, y]`` holds two, a pose is an object
+with ``x`` and ``y`` (``z`` and ``heading_deg`` optional), and a frame is a
+readable image. A command
+with a field that does not decode is answered ``error`` and changes
+nothing: a start opens no mission, and a tasking, at_stop or end leaves the
+open mission as it was (an at_stop's stop stands).
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
 station converts lon/lat and height above launch at its side. A frame is a
@@ -61,6 +69,11 @@ def _num(v) -> float:
     return v
 
 
+def _xy(p) -> tuple[float, float]:
+    x, y = p
+    return _num(x), _num(y)
+
+
 def _pose(d: dict) -> dict[str, float | None]:
     def opt(key: str) -> float | None:
         return None if d.get(key) is None else _num(d[key])
@@ -72,7 +85,7 @@ def _corners(req: dict) -> list[tuple[float, float]] | None:
     """The frame's footprint: exactly four finite ``[x, y]`` corners, or None."""
     if req.get("frame_corners_xy") is None:
         return None
-    corners = [(_num(x), _num(y)) for x, y in req["frame_corners_xy"]]
+    corners = [_xy(p) for p in req["frame_corners_xy"]]
     if len(corners) != 4:
         raise ValueError(f"frame_corners_xy wants four [x, y] corners, got {len(corners)}")
     return corners
@@ -88,6 +101,26 @@ def _frame(req: dict) -> np.ndarray | None:
     if req.get("frame"):
         return np.asarray(Image.open(req["frame"]).convert("RGB"))
     return None
+
+
+def _decode(cmd, req: dict) -> dict:
+    """The command's fields as the harness takes them; raises on any that does not decode."""
+    def pose() -> dict | None:
+        return _pose(req["pose"]) if req.get("pose") else None
+
+    if cmd == "start":
+        return {"instruction": req["instruction"], "map_name": req["map"], "start_xy": _xy(req["start_xy"]),
+                "heading_deg": 0.0 if req.get("heading_deg") is None else _num(req["heading_deg"]),
+                "episode_id": req.get("episode_id"),
+                "target_xy": _xy(req["target_xy"]) if req.get("target_xy") else None}
+    if cmd == "tasking":
+        return {"text": req["text"], "pose": pose()}
+    if cmd == "at_stop":
+        return {"stop_id": str(req["stop_id"]), "pose": _pose(req["pose"]), "frame_rgb": _frame(req),
+                "frame_corners_xy": _corners(req)}
+    if cmd == "end":
+        return {"reason": req.get("reason") or "commit", "pose": pose()}
+    return {}
 
 
 def serve(harness: FlightHarness, inp, out) -> int:
@@ -113,32 +146,24 @@ def serve(harness: FlightHarness, inp, out) -> int:
             emit({"event": "error", "detail": "not a JSON object"})
             continue
         try:
+            kw = _decode(cmd, req)
+        except Exception as exc:  # the request, not the mission, is at fault
+            emit({"event": "error", "detail": f"{cmd}: {type(exc).__name__}: {exc}"})
+            continue
+        try:
             if cmd == "catalog":
                 emit({"event": "catalog", "missions": harness.catalog})
             elif cmd == "start":
-                tour = harness.start(
-                    instruction=req["instruction"], map_name=req["map"],
-                    start_xy=(float(req["start_xy"][0]), float(req["start_xy"][1])),
-                    heading_deg=float(req.get("heading_deg") or 0.0),
-                    episode_id=req.get("episode_id"),
-                    target_xy=tuple(req["target_xy"]) if req.get("target_xy") else None,
-                )
+                tour = harness.start(**kw)
                 m = harness.mission
                 emit({"event": "tour", "mission_id": m.mission_id, "workdir": str(m.workdir), **tour.as_json()})
             elif cmd == "tasking":
-                tour = harness.tasking(req["text"], _pose(req["pose"]) if req.get("pose") else None)
+                tour = harness.tasking(**kw)
                 emit({"event": "tour", **tour.as_json()} if tour is not None else {"event": "unchanged"})
             elif cmd == "at_stop":
-                try:
-                    stop_id, pose, frame = str(req["stop_id"]), _pose(req["pose"]), _frame(req)
-                    corners = _corners(req)
-                except Exception as exc:  # the request, not the mission, is at fault
-                    emit({"event": "error", "detail": f"at_stop: {type(exc).__name__}: {exc}"})
-                    continue
-                emit(harness.at_stop(stop_id, pose, frame, frame_corners_xy=corners).as_json())
+                emit(harness.at_stop(**kw).as_json())
             elif cmd == "end":
-                row = harness.end(req.get("reason") or "commit", _pose(req["pose"]) if req.get("pose") else None)
-                emit({"event": "ended", "row": row})
+                emit({"event": "ended", "row": harness.end(**kw)})
             elif cmd == "shutdown":
                 emit({"event": "bye"})
                 return 0

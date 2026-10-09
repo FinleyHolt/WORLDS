@@ -43,8 +43,8 @@ class StubHarness:
         self.calls.append(("tasking", text, pose))
         return None if text == "go" else Tour(1, [Stop("stop_001", (30.0, 40.0), 86.0, 0.0)])
 
-    def at_stop(self, stop_id, pose, frame, frame_corners_xy=None):
-        self.calls.append(("at_stop", stop_id, pose, None if frame is None else frame.shape, frame_corners_xy))
+    def at_stop(self, stop_id, pose, frame_rgb, frame_corners_xy=None):
+        self.calls.append(("at_stop", stop_id, pose, None if frame_rgb is None else frame_rgb.shape, frame_corners_xy))
         return Decision("commit", fid="parking_3", name="lot", xy=(30.0, 40.0), commit_path="judge")
 
     def end(self, reason, pose):
@@ -124,6 +124,31 @@ def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop
     assert [e["event"] for e in events] == ["ready", "transcript", "tour", *["error"] * len(bad), "commit", "bye"]
     assert all(e["detail"].startswith("at_stop:") for e in events if e["event"] == "error")
     assert [c[0] for c in stub.calls] == ["start", "at_stop"]
+
+
+def test_a_command_whose_fields_do_not_decode_is_an_error_and_changes_nothing(tmp_path):
+    """A start that does not decode opens no mission; a tasking or end that
+    does not decode leaves the open mission untouched."""
+    nan = float("nan")
+    start = {"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]}
+    bad_starts = [{**start, "start_xy": [nan, 0]}, {**start, "start_xy": [0, float("inf")]},
+                  {**start, "heading_deg": nan}, {**start, "target_xy": [nan, 0]},
+                  {**start, "target_xy": ["0", 0]}, {**start, "start_xy": [0]}]
+    bad_mission = [{"cmd": "tasking", "text": "revised", "pose": {"x": nan, "y": 0}},
+                   {"cmd": "tasking", "text": "revised", "pose": {"x": 0, "y": 0, "heading_deg": nan}},
+                   {"cmd": "end", "reason": "commit", "pose": {"x": nan, "y": 0}},
+                   {"cmd": "end", "reason": "commit", "pose": {"x": 0, "y": True}}]
+    lines = [*bad_starts, start, *bad_mission, {"cmd": "end", "pose": {"x": 1, "y": 2}}, {"cmd": "shutdown"}]
+    stub = StubHarness(tmp_path)
+    out = io.StringIO()
+    assert serve(stub, io.StringIO("\n".join(json.dumps(x) for x in lines) + "\n"), out) == 0
+    events = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [e["event"] for e in events] == ["ready", *["error"] * len(bad_starts), "transcript", "tour",
+                                            *["error"] * len(bad_mission), "ended", "bye"]
+    assert all(e["detail"].startswith(("start:", "tasking:", "end:")) for e in events if e["event"] == "error")
+    assert stub.calls == [("start", {"instruction": "go", "map_name": "roble_block_0", "start_xy": (0.0, 0.0),
+                                     "heading_deg": 0.0, "episode_id": None, "target_xy": None}),
+                          ("end", "commit", {"x": 1.0, "y": 2.0, "z": None, "heading_deg": None})]
 
 
 def test_the_field_config_allows_the_judge_the_controls_extensions():
