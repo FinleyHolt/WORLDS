@@ -31,7 +31,8 @@ it stands and prints the shortfall beside every number.
 The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
-`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`.
+`compile/turn_<n>/tour.json`, `compile/turn_<n>/stop_<k>/stop_round.json`,
+and `run/compliant_trajectory.json`.
 
 ## Which reader derives which number in the paper
 
@@ -72,6 +73,7 @@ takes `--episodes-of` and `--json`):
 
 | Panel | Command |
 | --- | --- |
+| Geometric checks per arm: the sweep's pass, fail and 0.5 rates over every stop's `sweep_records`, by axis, and their agreement with the Examiner's verdict on the same candidate and question (none in the No-Examiner arm) | `verification output/full output/no_examiner` |
 | Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`) | `graph_growth output/full output/no_examiner` |
 
 `run_report` also prints the serve's prefix-cache hit rate
