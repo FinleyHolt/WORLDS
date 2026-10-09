@@ -307,38 +307,39 @@ class FlightHarness:
         k = m.frame_counter
 
         try:
-            t0 = time.perf_counter()
-            obs = self._observe(frame_rgb, frame_corners_xy)
-            detections = self._detect(obs)
-            tracked = project_and_stamp_ortho_detections(
-                detections, rgb=obs.rgb,
-            )
-            sl.update_perception(
-                step_idx=k, pose_xy=m.state.pose_xy,
-                detections=detections, projected_masks=tracked,
-                frame_rgb=np.asarray(obs.rgb),
-                view_corners=obs.ortho_view_corners_xy,
-            )
-            m.state.detected_nodes_by_stop.append(_detected_nodes(m.state.graph))
-            write_detected_graph(state=m.state, search_loop=sl)
-            m.state.perception_s += time.perf_counter() - t0
-            m.state.belief_snapshot = sl.snapshot()
+            with sl.stop_taken_back_on_failure(stop_id=str(vp.fid), frame_idx=k):
+                t0 = time.perf_counter()
+                obs = self._observe(frame_rgb, frame_corners_xy)
+                detections = self._detect(obs)
+                tracked = project_and_stamp_ortho_detections(
+                    detections, rgb=obs.rgb,
+                )
+                sl.update_perception(
+                    step_idx=k, pose_xy=m.state.pose_xy,
+                    detections=detections, projected_masks=tracked,
+                    frame_rgb=np.asarray(obs.rgb),
+                    view_corners=obs.ortho_view_corners_xy,
+                )
+                m.state.detected_nodes_by_stop.append(_detected_nodes(m.state.graph))
+                write_detected_graph(state=m.state, search_loop=sl)
+                m.state.perception_s += time.perf_counter() - t0
+                m.state.belief_snapshot = sl.snapshot()
 
-            # The stop's questions ride on the stop, a Judge's appended stop's
-            # included, as in the bench.
-            prep = sl.advance_at_stop_prep(
-                stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
-                heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
-                operator_intel=m.instruction, frame_idx=k,
-            )
-            replies: dict[int, Any] = {}
-            for rid in sl.alive_reasoner_ids():
-                reply, _packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
-                if reply is not None:
-                    replies[rid] = reply
-            sl.advance_at_stop_finalize(
-                prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
-            )
+                # The stop's questions ride on the stop, a Judge's appended
+                # stop's included, as in the bench.
+                prep = sl.advance_at_stop_prep(
+                    stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
+                    heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
+                    operator_intel=m.instruction, frame_idx=k,
+                )
+                replies: dict[int, Any] = {}
+                for rid in sl.alive_reasoner_ids():
+                    reply, _packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
+                    if reply is not None:
+                        replies[rid] = reply
+                sl.advance_at_stop_finalize(
+                    prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
+                )
             self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
             # A stop whose round completed is a visit.
             m.state.record_visit()

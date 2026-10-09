@@ -13,6 +13,7 @@ the commit.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from types import SimpleNamespace
 
@@ -68,6 +69,9 @@ class StubEngine:
 
     def advance_at_stop_finalize(self, **kw):
         self.calls.append("finalize")
+
+    def stop_taken_back_on_failure(self, **kw):
+        return contextlib.nullcontext()
 
     def judge_tour_end(self, **kw):
         self.calls.append("judge")
