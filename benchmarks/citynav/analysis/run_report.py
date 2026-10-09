@@ -531,6 +531,9 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "infra_episodes": len(stats.infra_episodes),
         "infra_errors": stats.infra_histogram(),
         "ring_m": read.ring_m,
+        # A flight row (it carries ``ended_by``) is scored on the pose flown,
+        # a bench row on the replay's.
+        "flown": all("ended_by" in m for m in scored.values()),
         "SR": sum(1 for m in scored.values() if m.get("SR")),
         "OSR": sum(1 for m in scored.values() if m.get("OSR")),
         "SPL": round(mean_spl, 3),
@@ -575,7 +578,7 @@ def render(r: dict) -> None:
     if r["shortfall"]:
         print(f"*** PARTIAL (--allow-partial): {r['shortfall']} ***")
     ring = f"{r['ring_m']:g} m" if r["ring_m"] is not None else "unrecorded"
-    print(f"success: the {ring} ring on the drone's final replay pose")
+    print(f"success: the {ring} ring on the drone's final {'flown' if r['flown'] else 'replay'} pose")
     print(f"SR = {pct(r['SR'], n)}")
     ci = r["SR_ci"]
     print(f"SR 95% CI: Wilson {interval_text(ci['wilson'])}%; target-clustered bootstrap "
