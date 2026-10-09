@@ -219,7 +219,7 @@ def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
 
 
 def _raise_if_the_serve_cost_the_compile(
-    lost: dict[int, BaseException], n_launched: int, stage: str
+    lost: dict[int, BaseException], n: int, stage: str
 ) -> None:
     """Called when no Reasoner survived ``stage``: raise
     ``CompileInfraError`` when the transport lost any of
@@ -228,7 +228,7 @@ def _raise_if_the_serve_cost_the_compile(
         return
     first = lost[min(lost)]
     raise CompileInfraError(
-        f"no Reasoner survived {stage}; {len(lost)} of {n_launched} lost the serve: "
+        f"no Reasoner survived {stage}; {len(lost)} of {n} lost the serve: "
         f"{type(first).__name__}: {first}"
     ) from first
 
@@ -267,7 +267,7 @@ class _Turn:
 
     inp: CompilerInput
     instruction: str
-    #: L, the Reasoners a fresh turn launches.
+    #: The Reasoners the turn runs: L, or on a follow-on turn the live ones it re-arms.
     n: int
     seed_base: int
     workdir: CompileWorkdir
