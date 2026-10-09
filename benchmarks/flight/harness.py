@@ -51,7 +51,8 @@ from benchmarks.citynav.run.episode_setup import (
     sensor_description,
     start_engine,
 )
-from benchmarks.citynav.run.finish import preflight_abort_rec, score_row
+from benchmarks.citynav.run.finish import preflight_abort_rec, score_row, stamp_engine_costs
+from benchmarks.citynav.run.perceive import write_detected_graph
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.search.llm.compactor import refuse_budgets_past
@@ -159,6 +160,10 @@ class _Mission:
     def toured(self) -> bool:
         """The mission has a tour: a compile produced stops."""
         return bool(self.feature_tour.viewpoints)
+
+
+def _detected_nodes(graph) -> int:
+    return sum(1 for n in graph.nodes.values() if n.provenance == "detected")
 
 
 def unloadable_block_line(exc: BlockAssetError) -> str:
@@ -312,6 +317,7 @@ class FlightHarness:
         self._set_pose(pose)
         k = m.frame_counter
 
+        t0 = time.perf_counter()
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
         key = (m.tour_turn, cursor)
@@ -325,7 +331,10 @@ class FlightHarness:
                 frame_rgb=np.asarray(obs.rgb),
                 view_corners=obs.ortho_view_corners_xy,
             )
+            m.state.detected_nodes_by_stop.append(_detected_nodes(m.state.graph))
+            write_detected_graph(state=m.state, search_loop=sl)
             m.folded = (key, None)
+        m.state.perception_s += time.perf_counter() - t0
         m.state.belief_snapshot = sl.snapshot()
 
         # The stop's questions ride on the stop, a Judge's appended stop's
@@ -522,8 +531,9 @@ class FlightHarness:
         """The mission's row: scored like a bench episode's
         (``finish.score_row``) when the mission names a target, on the track
         the vehicle flew, or as its pre-flight abort (``preflight_abort_rec``)
-        when no tour was compiled; the stops it observed, how
-        many compiles gave it a tour, and how the mission ended beside it."""
+        when no tour was compiled; a scored row carries the bench's engine
+        costs (``finish.stamp_engine_costs``). The stops it observed, how
+        many compiles gave it a tour, and how the mission ended ride beside it."""
         m = self._open()
         final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
         visits = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
@@ -539,10 +549,11 @@ class FlightHarness:
             rec = preflight_abort_rec(cfg=self.cfg, episode=episode,
                                       reasoners_lost_to_transport=m.reasoners_lost_to_transport)
         elif m.target_xy is not None:
-            rec = score_row(
-                cfg=self.cfg, episode=episode,
-                track=track, pred_xy=pred_xy, steps_taken=steps,
-                detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
+            rec = stamp_engine_costs(
+                score_row(cfg=self.cfg, episode=episode, track=track, pred_xy=pred_xy, steps_taken=steps,
+                          detected_nodes=_detected_nodes(m.state.graph)),
+                late_stop_results=0, perception=m.perception, search_loop=m.search_loop, state=m.state,
+                reasoners_lost_to_transport=m.reasoners_lost_to_transport,
             )
         else:
             rec = {

@@ -38,7 +38,7 @@ class StubEngine:
         self.workdir = workdir
         self.decisions = list(decisions)
         self.state = SimpleNamespace(compile_seq=1, reasoner_alive_rids={0, 1}, judge_extension_count=0,
-                                     last_intel_text="go")
+                                     last_intel_text="go", stop_rounds_lost_to_transport=0)
         self.judge_max_extensions = 2
         self.locked = None
         self.xy = None
@@ -114,7 +114,7 @@ def _harness(tmp_path, monkeypatch, decisions):
         mission_id="m::1#0", map_name="roble_block_0", instruction="go", workdir=tmp_path,
         target_xy=(31.0, 41.0), assets=SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
                                                        cell_size_m=2.0, grid_shape=(50, 50)),
-        graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs: []),
+        graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs: [], sahi_tiles_failed=0),
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), ground_z=16.74, cruise_z=86.0,
         feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0)), TourViewpoint("stop_001", (30.0, 40.0), 86.0, 45.0)]),
     )
@@ -276,3 +276,27 @@ def test_a_stop_retried_after_its_grading_reuses_the_grading(tmp_path, monkeypat
     assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
     assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1",
                             "rid0", "rid1", "finalize"]
+
+
+def test_a_flown_row_carries_the_benchs_engine_costs(tmp_path, monkeypatch):
+    # As a bench row: the detected nodes after each fold, the frames
+    # segmented and their seconds, what the transport cost, and the
+    # detected graph on disk, so the run's readers read a flight root as
+    # they read a bench one. A retried stop folds, and counts, once.
+    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
+    h.mission.reasoners_lost_to_transport = 1
+    finalize = engine.advance_at_stop_finalize
+
+    def fails_once(**kw):
+        engine.advance_at_stop_finalize = finalize
+        raise RuntimeError("stop record unwritable")
+
+    engine.advance_at_stop_finalize = fails_once
+    with pytest.raises(RuntimeError):
+        h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    m = h.end("commit", {"x": 31, "y": 41})["metrics"]
+    assert (m["detected_nodes_by_stop"], m["sam_frames"], m["detected_nodes"]) == ([0], 1, 0)
+    assert m["perception_s"] >= 0.0 and m["late_stop_results"] == 0
+    assert (m["reasoners_lost_to_transport"], m["sam_tiles_failed"], m["stop_rounds_lost_to_transport"]) == (1, 0, 0)
+    assert json.loads((tmp_path / "run" / "graph.json").read_text()) == {}
