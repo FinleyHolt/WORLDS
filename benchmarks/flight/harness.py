@@ -140,9 +140,10 @@ class _Mission:
     cruise_z: float = 0.0
     feature_tour: FeatureTour = field(default_factory=FeatureTour.empty)
     frame_counter: int = 0
-    #: The stop whose frame is in the graph, as ``(tour_turn, cursor)``: a
-    #: station's retry of a stop that failed after the fold folds nothing.
-    folded: tuple[int, int] | None = None
+    #: The stop whose frame is in the graph, as ``(tour_turn, cursor)``, and
+    #: its grading once made: a station's retry of a stop that failed after
+    #: the fold folds nothing, and one that failed after the grading reuses it.
+    folded: tuple[tuple[int, int], Any] | None = None
     turns: int = 0
     #: The last compile turn landed; each compile lands the next.
     last_turn: int = -1
@@ -313,7 +314,8 @@ class FlightHarness:
 
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
-        if m.folded != (m.tour_turn, cursor):
+        key = (m.tour_turn, cursor)
+        if m.folded is None or m.folded[0] != key:
             tracked = project_and_stamp_ortho_detections(
                 detections, rgb=obs.rgb,
             )
@@ -323,16 +325,19 @@ class FlightHarness:
                 frame_rgb=np.asarray(obs.rgb),
                 view_corners=obs.ortho_view_corners_xy,
             )
-            m.folded = (m.tour_turn, cursor)
+            m.folded = (key, None)
         m.state.belief_snapshot = sl.snapshot()
 
         # The stop's questions ride on the stop, a Judge's appended stop's
         # included, as in the bench.
-        prep = sl.advance_at_stop_prep(
-            stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
-            heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
-            operator_intel=m.instruction, frame_idx=k,
-        )
+        prep = m.folded[1]
+        if prep is None:
+            prep = sl.advance_at_stop_prep(
+                stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
+                heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
+                operator_intel=m.instruction, frame_idx=k,
+            )
+            m.folded = (key, prep)
         alive = sl.alive_reasoner_ids()
         replies: dict[int, Any] = {}
         for rid in alive:

@@ -257,3 +257,22 @@ def test_a_stop_retried_after_its_examiner_failed_is_one_visit_and_one_fold(tmp_
     assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
     assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
     assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1", "finalize"]
+
+
+def test_a_stop_retried_after_its_grading_reuses_the_grading(tmp_path, monkeypatch):
+    # The stop was graded (the Examiner ran, its verdicts went to the Judge's
+    # archive) before the stop round raised; the station's retry reuses that
+    # grading rather than asking the Examiner again.
+    h, engine = _harness(tmp_path, monkeypatch, [])
+    finalize = engine.advance_at_stop_finalize
+
+    def fails_once(**kw):
+        engine.advance_at_stop_finalize = finalize
+        raise RuntimeError("stop record unwritable")
+
+    engine.advance_at_stop_finalize = fails_once
+    with pytest.raises(RuntimeError):
+        h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
+    assert h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0}).kind == "next"
+    assert engine.calls == ["update_perception@0", "prep:stop_000:frame0", "rid0", "rid1",
+                            "rid0", "rid1", "finalize"]
