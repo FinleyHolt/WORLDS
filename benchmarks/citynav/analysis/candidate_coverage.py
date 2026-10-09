@@ -145,19 +145,22 @@ def preflight_rankings(workdir: Path) -> dict[int, list[dict]]:
     """Each retained Reasoner's pre-flight ranking, as the Judge reads one
     (``adjudication._preflight_candidates_to_dicts``), off the first compile
     turn's ``finalized/r<i>.json``; a culled or failed Reasoner's record is
-    left out (``compiler._is_alive_finalized``)."""
+    left out (``compiler._is_alive_finalized``). A receipt with no target
+    noun falls back to the compile's, the lowest retained Reasoner's
+    (``compile_turn.record_target``)."""
     from worlds.search.adjudication import _own_target_noun, _preflight_candidates_to_dicts
     from worlds.search.reasoning.compiler import _is_alive_finalized
 
-    out: dict[int, list[dict]] = {}
-    for path in sorted((workdir / "compile" / "turn_0000" / "finalized").glob("r*.json")):
+    kept: dict[int, dict] = {}
+    for path in (workdir / "compile" / "turn_0000" / "finalized").glob("r*.json"):
         try:
             rec = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
         if isinstance(rec, dict) and isinstance(rec.get("reasoner_id"), int) and _is_alive_finalized(rec):
-            out[rec["reasoner_id"]] = _preflight_candidates_to_dicts(rec, _own_target_noun(rec, ""))
-    return out
+            kept[rec["reasoner_id"]] = rec
+    noun = _own_target_noun(kept[min(kept)], "") if kept else ""
+    return {rid: _preflight_candidates_to_dicts(rec, _own_target_noun(rec, noun)) for rid, rec in sorted(kept.items())}
 
 
 def read_arm(scored: _rows.Scored) -> dict[str, tuple[dict, dict, dict]]:
