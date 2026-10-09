@@ -341,8 +341,9 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
     ]
 
 
-def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+def wilson(k: int, n: int) -> tuple[float, float]:
     """The Wilson score 95% interval on ``k`` successes in ``n``; NaN when ``n`` is 0."""
+    z = 1.96
     if not n:
         return (float("nan"), float("nan"))
     p = k / n
