@@ -54,6 +54,22 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
     assert row["metrics"]["steps_taken"] == 0 and len(row["visited_xy"]) == 1
 
 
+def test_a_tasking_that_repeats_a_padded_start_instruction_is_unchanged(tmp_path, monkeypatch, stub_block):
+    stub_block()
+    compiled: list[str] = []
+
+    def compile_(self, **kw):
+        compiled.append(kw["instruction"])
+        self.state.last_intel_text = kw["instruction"]
+
+    monkeypatch.setattr(SearchLoop, "update_compile", compile_)
+    h = _bare_harness(tmp_path)
+    h.start(instruction=" find the car ", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert h.tasking(" find the car ", None) is None
+    assert compiled == ["find the car"] and h.mission.instruction == "find the car"
+    h.end("abort")
+
+
 def _bare_harness(tmp_path) -> FlightHarness:
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(altitude_m=125.0, altitude_cap_m=200.0, sensor="archer_imx290_nadir",

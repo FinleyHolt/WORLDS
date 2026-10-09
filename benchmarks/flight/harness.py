@@ -218,6 +218,7 @@ class FlightHarness:
         """
         if self.mission is not None:
             raise RuntimeError(f"mission {self.mission.mission_id} is open; end it first")
+        instruction = instruction.strip()
         assets, graph = load_block_graph(map_name)
         mission_id = episode_id or f"{map_name}::adhoc"
         workdir = record.mint_workdir(self.out_root, mission_id)
