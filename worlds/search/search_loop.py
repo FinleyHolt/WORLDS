@@ -354,6 +354,8 @@ class SearchLoop:
         ) if self._cfg.examiner_enabled else []
 
         # The graph's deterministic checks of every alive Reasoner's leaves.
+        with self._lock:
+            sweep_records_before = len(self.state.cross_pollinate_records)
         examination.sweep_stop(
             self.state,
             self._lock,
@@ -367,6 +369,7 @@ class SearchLoop:
         with self._lock:
             ctx = self._tool_ctx(pose)
             sweep_records_seen = len(self.state.cross_pollinate_records)
+            sweep_records = self.state.cross_pollinate_records[sweep_records_before:sweep_records_seen]
 
         return StopPrep(
             stop_id=stop_id,
@@ -378,6 +381,7 @@ class SearchLoop:
             observations_with_verdicts=observations_with_verdicts,
             ctx=ctx,
             sweep_records_seen=sweep_records_seen,
+            sweep_records=sweep_records,
         )
 
     def _build_examiner_crops_locked(

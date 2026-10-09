@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""How the runtime graph grows over the sweep, per arm.
+
+Every scored episode counts. Its row's ``metrics.detected_nodes`` is the
+detected nodes in the graph at the episode's end; its
+``metrics.detected_nodes_by_stop`` lists the count after each fold, in fold
+order. An episode that folded no frame (a pre-flight abort, a crash, a
+baseline) has no per-stop list and ends at its row's count.
+
+  by stop        at stop index i, the mean count over the episodes that
+                 folded at least i + 1 frames, and how many those are
+  at the end     the mean, median and maximum count over every scored
+                 episode, and the histogram (count -> episodes)
+
+Usage:
+  python -m benchmarks.citynav.analysis.graph_growth <root> [<root> ...] [--episodes-of <root>]
+"""
+
+from __future__ import annotations
+
+import statistics
+from collections import Counter
+from pathlib import Path
+
+from benchmarks.citynav.analysis import rows as _rows
+from benchmarks.citynav.paths import load_env
+
+
+def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
+    """One arm's panel over ``root``'s scored episodes; refuses a row
+    without ``metrics.detected_nodes``, which every row the runner lands
+    carries."""
+    scored = _rows.load_scored(root, only, allow_partial=allow_partial)
+    end: list[int] = []
+    by_stop: list[list[int]] = []
+    for eid, m in scored.metrics.items():
+        if not isinstance(m.get("detected_nodes"), int):
+            raise SystemExit(f"{root}: {eid} carries no metrics.detected_nodes; refusing")
+        end.append(m["detected_nodes"])
+        for i, n in enumerate(m.get("detected_nodes_by_stop") or []):
+            if i == len(by_stop):
+                by_stop.append([])
+            by_stop[i].append(int(n))
+    return {
+        "root": str(root),
+        "selection": _rows.selection_line(scored),
+        "episodes": len(end),
+        "end": {
+            "mean": statistics.fmean(end) if end else None,
+            "median": statistics.median(end) if end else None,
+            "max": max(end, default=None),
+            "histogram": {str(k): v for k, v in sorted(Counter(end).items())},
+        },
+        "by_stop": [{"stop": i, "episodes": len(ns), "mean": statistics.fmean(ns)}
+                    for i, ns in enumerate(by_stop)],
+    }
+
+
+def render(r: dict) -> None:
+    print(f"\n=== {r['root']} ===")
+    print(r["selection"])
+    e = r["end"]
+    if not r["episodes"]:
+        print("no scored episode")
+        return
+    print(f"detected nodes at the end over {r['episodes']} episodes: mean {e['mean']:.2f}, "
+          f"median {e['median']:g}, max {e['max']}")
+    print("  histogram (nodes: episodes): "
+          + ", ".join(f"{k}: {v}" for k, v in e["histogram"].items()))
+    print(f"{'stop':>5} {'episodes':>9} {'mean nodes':>11}")
+    for s in r["by_stop"]:
+        print(f"{s['stop']:>5} {s['episodes']:>9} {s['mean']:>11.2f}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_env()
+
+    def show(panels, args, line):
+        if line is not None:
+            print(line)
+        for r in panels:
+            render(r)
+
+    return _rows.reader_main(
+        argv, __doc__,
+        lambda args, only: [read(root, only, allow_partial=args.allow_partial) for root in args.roots],
+        show, roots_help="one run root per arm",
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -73,7 +73,9 @@ def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch, engine, loop, sw
         TourViewpoint(fid="stop_000", xy=(100.0, 100.0), altitude_m=90.0, heading_deg=0.0),
     ], cursor=0)
     state = types.SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
-                                  step_idx=0, belief_snapshot=None, visited_xy=[])
+                                  step_idx=0, belief_snapshot=None, visited_xy=[],
+                                  graph=loop.state.runtime_graph, detected_nodes_by_stop=[],
+                                  perception_s=0.0)
     state.record_visit = lambda: state.visited_xy.append(tuple(state.pose_xy))
     episode = types.SimpleNamespace(map_name="birmingham_block_1", description="the red roof",
                                     episode_id="ep")

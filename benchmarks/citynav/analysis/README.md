@@ -31,7 +31,8 @@ it stands and prints the shortfall beside every number.
 The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
-`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`.
+`compile/turn_<n>/tour.json`, `compile/turn_<n>/stop_<k>/stop_round.json`,
+`run/compliant_trajectory.json` and `run/graph.json`.
 
 ## Which reader derives which number in the paper
 
@@ -66,6 +67,15 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Full-split cost: median 1.63M prompt tokens and 114 requests per episode; 1,936 worker hours (each over every scored episode) | `run_report output/full` (`cost per episode`, `cost totals`) |
 | Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
+
+Three panels read what the runner records for them (every reader below
+takes `--episodes-of` and `--json`):
+
+| Panel | Command |
+| --- | --- |
+| Geometric checks per arm: the sweep's pass, fail and 0.5 rates over every stop's `sweep_records`, by axis, and their agreement with the Examiner's verdict on the same candidate and question; the No-Examiner arm has the geometry alone | `verification output/full output/no_examiner` |
+| Examiner calibration per arm: the share of PASS, FAIL and UNKNOWN verdicts on ranked candidates whose object lies inside the ring, and the same by confidence bin; prior objects placed from the bake, detected ones from `run/graph.json` | `examiner_calibration output/full` |
+| Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`) | `graph_growth output/full output/no_examiner` |
 
 `run_report` also prints the serve's prefix-cache hit rate
 (`llm_usage.cached_tokens` over `prompt_tokens`, over the rows that carry

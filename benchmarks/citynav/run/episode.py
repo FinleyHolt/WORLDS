@@ -264,6 +264,7 @@ def _fly_episode(
         late_stop_results=late_stop_results,
         perception=engine.perception,
         search_loop=search_loop,
+        state=state,
         reasoners_lost_to_transport=reasoners_lost,
     )
 

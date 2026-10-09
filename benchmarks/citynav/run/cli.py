@@ -10,6 +10,7 @@ Outputs under ``--out-dir``, the run root:
                                          one attempt's directory
         flight/commit_decision.json      the commit, and which tier made it
         run/compliant_trajectory.json    the replay
+        run/graph.json                   the detected nodes, placed
 
 ``benchmarks.citynav.analysis.run_report`` reads that tree. Re-running the
 same command into the same root resumes: an episode with a non-infra row is

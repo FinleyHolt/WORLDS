@@ -114,17 +114,21 @@ def crashed_rec(
 
 
 def stamp_engine_costs(
-    rec: dict, *, late_stop_results: int, perception, search_loop,
+    rec: dict, *, late_stop_results: int, perception, search_loop, state: EpisodeState,
     reasoners_lost_to_transport: int,
 ) -> dict:
     """The engine's own costs on its row: stop results the round deadline
-    discarded, and what the transport cost without failing the episode
+    discarded, what the transport cost without failing the episode
     (Reasoners lost in the compile, SAHI tiles unanswered, Reasoner rounds
-    ended without a ranking)."""
+    ended without a ranking), the detected nodes after each fold, the
+    frames segmented and Phase A's seconds."""
     rec["metrics"]["late_stop_results"] = late_stop_results
     rec["metrics"]["reasoners_lost_to_transport"] = reasoners_lost_to_transport
     rec["metrics"]["sam_tiles_failed"] = int(perception.sahi_tiles_failed)
     rec["metrics"]["stop_rounds_lost_to_transport"] = int(
         search_loop.state.stop_rounds_lost_to_transport
     )
+    rec["metrics"]["detected_nodes_by_stop"] = list(state.detected_nodes_by_stop)
+    rec["metrics"]["sam_frames"] = len(state.detected_nodes_by_stop)
+    rec["metrics"]["perception_s"] = round(state.perception_s, 2)
     return rec
