@@ -2,8 +2,9 @@
 
 Every figure is over the episodes ``rows.load_scored`` scores, from the
 runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
-headline: pre-takeoff aborts and crashes (both scored failures), SR given
-entry, SR by selected-node provenance, the cost block, and what the
+headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
+targets) and SR by city, pre-takeoff aborts and crashes (both scored
+failures), SR given entry, SR by selected-node provenance, the cost block, and what the
 transport, the segmenter and the round deadline cost without failing an
 episode. ``--episodes-of <root>`` reports one run over another run's scored
 episodes.
@@ -16,6 +17,8 @@ Usage:
 from __future__ import annotations
 
 import dataclasses
+import math
+import random
 import statistics
 from collections import Counter
 from dataclasses import dataclass
@@ -327,6 +330,61 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
     ]
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The Wilson score 95% interval on ``k`` successes in ``n``; NaN when ``n`` is 0."""
+    if not n:
+        return (float("nan"), float("nan"))
+    p = k / n
+    centre = p + z * z / (2 * n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return ((centre - half) / (1 + z * z / n), (centre + half) / (1 + z * z / n))
+
+
+#: The clustered bootstrap's resamples and seed: a re-run reproduces the interval.
+_BOOTSTRAP_ITERS, _BOOTSTRAP_SEED = 2000, 12345
+
+
+def sr_interval(episodes: dict) -> dict:
+    """SR's 95% intervals: Wilson's over the episodes, and a percentile
+    bootstrap that resamples TARGETS (one ``map_name`` and ``target_xy``),
+    since episodes that share a target are not independent."""
+    clusters: dict[tuple, list[int]] = {}
+    for a in episodes.values():
+        key = (a.row.get("map_name"), tuple(a.row.get("target_xy") or ()))
+        cell = clusters.setdefault(key, [0, 0])
+        cell[0] += 1
+        cell[1] += bool(a.metrics.get("SR"))
+    ns = [c[0] for c in clusters.values()]
+    ks = [c[1] for c in clusters.values()]
+    m = len(ns)
+    rng = random.Random(_BOOTSTRAP_SEED)
+    srs = []
+    for _ in range(_BOOTSTRAP_ITERS if m else 0):
+        idx = rng.choices(range(m), k=m)
+        srs.append(sum(ks[i] for i in idx) / sum(ns[i] for i in idx))
+    srs.sort()
+    clustered = ([srs[int(0.025 * len(srs))], srs[min(len(srs) - 1, int(0.975 * len(srs)))]]
+                 if srs else [float("nan"), float("nan")])
+    return {"wilson": list(wilson(sum(ks), sum(ns))), "clustered": clustered,
+            "targets": m, "resamples": _BOOTSTRAP_ITERS}
+
+
+def interval_text(lo_hi) -> str:
+    """``lo-hi`` in percent, one decimal."""
+    return f"{100 * lo_hi[0]:.1f}-{100 * lo_hi[1]:.1f}"
+
+
+def by_city(episodes: dict) -> dict[str, dict[str, int]]:
+    """Scored episodes and successes per city, the ``map_name`` before ``_block_``."""
+    out: dict[str, dict[str, int]] = {}
+    for a in episodes.values():
+        city = str(a.row.get("map_name") or "?").split("_block_")[0]
+        cell = out.setdefault(city, {"n": 0, "SR": 0})
+        cell["n"] += 1
+        cell["SR"] += bool(a.metrics.get("SR"))
+    return dict(sorted(out.items()))
+
+
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers, every figure over ``only`` when given."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
@@ -369,6 +427,8 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "entered_left": joint[(True, False)],
         "never_entered": joint[(False, False)],
         "sr_without_osr": joint[(False, True)],
+        "SR_ci": sr_interval(episodes),
+        "by_city": by_city(episodes),
         "provenance": provenance(episodes),
         "cost": dataclasses.asdict(cost(episodes)),
         "transport_costs": transport_costs(episodes),
@@ -396,6 +456,11 @@ def render(r: dict) -> None:
     ring = f"{r['ring_m']:g} m" if r["ring_m"] is not None else "unrecorded"
     print(f"success: the {ring} ring on the drone's final replay pose")
     print(f"SR = {pct(r['SR'], n)}")
+    ci = r["SR_ci"]
+    print(f"SR 95% CI: Wilson {interval_text(ci['wilson'])}%; target-clustered bootstrap "
+          f"{interval_text(ci['clustered'])}% over {ci['targets']} targets "
+          f"({ci['resamples']} resamples)")
+    print("SR by city: " + "  ".join(f"{city} {pct(c['SR'], c['n'])}" for city, c in r["by_city"].items()))
     print(f"OSR = {pct(r['OSR'], n)}")
     print(f"SPL = {r['SPL']:.3f} (mean over {n}; an unsuccessful episode scores 0"
           + (f"; {r['spl_missing']} successes carry no spl_pos and score 0)"
