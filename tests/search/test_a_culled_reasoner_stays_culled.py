@@ -52,7 +52,7 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     interpreted = C._Interpreted(
         outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)},
         reasoners=[{"reasoner_id": i, "seed": i, "parse_tree": {"target_noun": "car"}} for i in (0, 1)],
-        plans={}, faults={})
+        faults={})
     records = compiler._phase_ground_and_ask(turn, interpreted, sam_concept_union=["car"], delta_intel=None)
     return records, workdir, finished
 

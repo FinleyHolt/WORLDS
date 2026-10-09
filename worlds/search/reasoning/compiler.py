@@ -297,7 +297,6 @@ class _Interpreted:
 
     outputs: dict[int, InterpretOutput]
     reasoners: list[dict]
-    plans: dict[int, dict]
     faults: dict[int, BaseException]
 
     @property
@@ -462,7 +461,6 @@ class WorldsCompiler:
             result,
             finalized=finalized,
             alive_rids=alive_rids,
-            interpret_plans=interpreted.plans,
         )
         return result
 
@@ -533,7 +531,7 @@ class WorldsCompiler:
         parse_phase_t0 = time.monotonic()
         faults: dict[int, BaseException] = {}
         if reuse_reasoners:
-            outputs, reasoners, plans = self._reuse_reasoners(
+            outputs, reasoners = self._reuse_reasoners(
                 reuse_reasoners=reuse_reasoners, reuse_plans=reuse_plans
             )
         else:
@@ -599,8 +597,7 @@ class WorldsCompiler:
             rows = [race_results[i] for i in range(turn.n)]
             reasoners = [h for _, _, h in rows]
             outputs = {i: out for i, out, _ in rows if out is not None}
-            plans = {rid: s.plan for rid, s in outputs.items()}
-        interpreted = _Interpreted(outputs=outputs, reasoners=reasoners, plans=plans, faults=faults)
+        interpreted = _Interpreted(outputs=outputs, reasoners=reasoners, faults=faults)
         log.info(
             "Interpret: %d/%d reasoners produced a plan in %.0fms",
             len(interpreted.parseable),
@@ -614,17 +611,15 @@ class WorldsCompiler:
         *,
         reuse_reasoners: dict[int, Any],
         reuse_plans: dict[int, dict],
-    ) -> tuple[dict[int, InterpretOutput], list[dict], dict[int, dict]]:
+    ) -> tuple[dict[int, InterpretOutput], list[dict]]:
         """Wrap the live Reasoners as ``InterpretOutput`` with their prior
         Interpret plans, so Ground and Ask continue the same conversations
         and the concept union is unchanged."""
         reasoners: list[dict] = []
         outputs: dict[int, InterpretOutput] = {}
-        plans: dict[int, dict] = {}
         for rid, reasoner in reuse_reasoners.items():
             plan = dict(reuse_plans.get(rid) or {})
             outputs[rid] = InterpretOutput(plan=plan, reasoner=reasoner)
-            plans[rid] = plan
             reasoners.append(_interpret_row(rid, reasoner.seed, plan, error=None))
         log.info(
             "Follow-on turn: reusing %d persistent reasoner(s) %s (Interpret "
@@ -632,7 +627,7 @@ class WorldsCompiler:
             len(outputs),
             sorted(outputs.keys()),
         )
-        return outputs, reasoners, plans
+        return outputs, reasoners
 
     # ------------------------------------------------------------------
     # The concept union (Algorithm 1 line 4)
@@ -797,7 +792,6 @@ class WorldsCompiler:
         *,
         finalized: list[dict],
         alive_rids: list[int],
-        interpret_plans: dict[int, dict],
     ) -> None:
         """Synthesize the tour from the alive plans and write ``tour.json``;
         an empty tour marks ``result`` with
@@ -819,9 +813,7 @@ class WorldsCompiler:
             if int(h.get("reasoner_id", -1)) in alive_rid_set
         ]
         for vh in valid_finalized:
-            plan_from_interpret = (interpret_plans or {}).get(int(vh["reasoner_id"]))
-            if isinstance(plan_from_interpret, dict):
-                vh["plan"] = plan_from_interpret
+            vh["plan"] = vh["interpret_plan"]
 
         plans = plans_from_tour_plans(finalized=valid_finalized)
         target_nouns_by_plan: list[str | None] = []
