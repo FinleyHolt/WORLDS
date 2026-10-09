@@ -11,6 +11,8 @@ itself (``commit_path`` ``judge``) are stratified; the ladder's are counted.
 
 from __future__ import annotations
 
+import pytest
+
 from benchmarks.citynav.analysis import vote_override
 from tests.citynav.synthetic_run import episode, finalized, finish_run, judge_pass, manifest
 
@@ -55,3 +57,11 @@ def test_each_arm_is_labelled_by_its_reasoner_count(tmp_path):
     finish_run(root, manifest(search_env_flags={"SEARCH_LAUNCH_L": "1", "SEARCH_KEEP_M": "1"}))
     (r,) = vote_override.read_roots([root])
     assert r["K"] == "1/1" and r["preflight"]["plurality"] == {"n": 1, "SR": 1}
+
+
+def test_a_baseline_root_is_refused(tmp_path):
+    """A baseline has no Reasoners to vote and no Judge to override them."""
+    episode(tmp_path, "e", sr=0, commit_path="visa:stop")
+    finish_run(tmp_path, manifest(method={"policy": "visa"}))
+    with pytest.raises(SystemExit, match="policy visa"):
+        vote_override.read(tmp_path)

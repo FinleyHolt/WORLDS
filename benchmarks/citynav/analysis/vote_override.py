@@ -17,7 +17,8 @@ committing pass's ``alive_reasoner_candidates``,
 The override share is minority plus unvoted over the Judge's commits. SR is
 each stratum's successes over its episodes. Commits a ladder tier made, and
 episodes that committed nothing, are counted beside them. Each arm is labelled
-by its launched/retained Reasoners (``SEARCH_LAUNCH_L``/``SEARCH_KEEP_M``).
+by its launched/retained Reasoners (``SEARCH_LAUNCH_L``/``SEARCH_KEEP_M``). A baseline
+arm has no Reasoners and no Judge, and is refused.
 
 Usage:
     python -m benchmarks.citynav.analysis.vote_override <root> [<root> ...] [--episodes-of <root>]
@@ -67,6 +68,9 @@ def _latest(workdir: Path) -> dict:
 def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """The strata over ``root``'s scored episodes (restricted to ``only``)."""
     scored = _rows.load_scored(root, only, allow_partial=allow_partial)
+    policy = (scored.manifest.get("method") or {}).get("policy")
+    if policy != "worlds":
+        raise SystemExit(f"{root}: policy {policy} has no Reasoner votes or Judge; refusing")
     flags = scored.manifest.get("search_env_flags") or {}
     out = {"root": str(root), "selection": _rows.selection_line(scored),
            "K": f"{flags.get('SEARCH_LAUNCH_L')}/{flags.get('SEARCH_KEEP_M')}",
