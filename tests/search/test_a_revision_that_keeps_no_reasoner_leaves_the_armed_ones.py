@@ -44,8 +44,7 @@ def test_a_first_compile_that_keeps_none_arms_none_alive():
 
 def test_a_revision_continues_only_the_alive_reasoners():
     # Reasoner 1 came back with a conversation but Ask dropped it: armed, not
-    # alive, and a revision does not continue it (as a resume arms only the
-    # alive ones).
+    # alive, and a revision does not continue it.
     state = _State(runtime_graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     dropped = {**_reasoner(1), "dropped": True, "dropped_reason": "ask_invalid"}
     compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": [0]}, "reasoners": [_reasoner(0), dropped]},
