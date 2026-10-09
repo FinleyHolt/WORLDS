@@ -124,7 +124,7 @@ def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abor
     """No compile produced a tour, so nothing flew: as the bench's
     ``preflight_abort_rec``, no Judge runs and every success key is 0, even
     for a launch within the ring. The row counts the Reasoners the
-    transport lost in the compile."""
+    transport lost over the mission's compiles, a revision's included."""
     stub_block()
     monkeypatch.setattr(SearchLoop, "update_compile",
                         lambda self, **kw: {"ensemble": {"alive_rids": [], "lost_to_transport_rids": [1, 4]}})
@@ -134,11 +134,12 @@ def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abor
     tour = h.start(instruction="Find my red SUV.", map_name="birmingham_block_1", start_xy=(10.0, 20.0),
                    episode_id="m::1#0", target_xy=(15.0, 20.0))
     assert tour.stops == []
+    assert h.tasking("Find my red SUV by the pool.").stops == []
     m = h.end("no_tour")["metrics"]
     assert judged == []
     assert (m["SR"], m["OSR"], m["spl_pos"], m["steps_taken"]) == (0, 0, 0.0, 0)
     assert (m["ended_by"], m["turns"]) == ("no_tour", 0)
-    assert m["reasoners_lost_to_transport"] == 2
+    assert m["reasoners_lost_to_transport"] == 4
 
 
 class _ScriptedCompiler:

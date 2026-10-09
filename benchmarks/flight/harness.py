@@ -145,7 +145,7 @@ class _Mission:
     last_turn: int = -1
     #: The turn the tour's stops were read from.
     tour_turn: int = 0
-    #: Reasoners the transport lost in the last compile.
+    #: Reasoners the transport lost over the mission's compiles.
     reasoners_lost_to_transport: int = 0
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
@@ -423,7 +423,7 @@ class FlightHarness:
         except CompileInfraError as exc:
             self._say("compile", f"turn {seq} failed on infrastructure: {exc}")
             raise
-        m.reasoners_lost_to_transport = len(((result or {}).get("ensemble") or {}).get("lost_to_transport_rids") or [])
+        m.reasoners_lost_to_transport += len(((result or {}).get("ensemble") or {}).get("lost_to_transport_rids") or [])
         m.state.belief_snapshot = sl.snapshot()
         wall = time.perf_counter() - t0
         tour = FeatureTour.from_tour_json(m.workdir / "compile" / f"turn_{seq:04d}" / "tour.json")
