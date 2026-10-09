@@ -39,11 +39,11 @@ from functools import lru_cache
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
+from benchmarks.citynav.analysis.run_report import judge_passes
 from benchmarks.citynav.paths import load_env
 from worlds.sws.spatial import cell_centre_xy
 
 _PRIOR_FID = re.compile(r"^([a-z_]+)_(\d+)$")
-_PASS = re.compile(r"^extension_(\d+)\.json$")
 
 
 @lru_cache(maxsize=128)
@@ -99,15 +99,11 @@ def initial_tour(workdir: Path) -> dict | None:
 
 def last_judge_pass(workdir: Path) -> dict | None:
     """The Judge's last pass on disk (highest extension index), or ``None``."""
-    passes = []
-    for p in (workdir / "flight" / "judge").glob("extension_*.json"):
-        m = _PASS.match(p.name)
-        if m:
-            passes.append((int(m.group(1)), p))
+    passes = judge_passes(workdir)
     if not passes:
         return None
     try:
-        record = json.loads(max(passes)[1].read_text())
+        record = json.loads(passes[-1][1].read_text())
     except (OSError, ValueError):
         return None
     return record if "alive_reasoner_candidates" in record else None

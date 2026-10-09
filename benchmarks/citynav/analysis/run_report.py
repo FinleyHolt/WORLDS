@@ -4,7 +4,8 @@ Every figure is over the episodes ``rows.load_scored`` scores, from the
 runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
 headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
 targets) and SR by city, pre-takeoff aborts and crashes (both scored
-failures), SR given entry, SR by selected-node provenance, the cost block, and what the
+failures), SR given entry, SR by selected-node provenance, SR by the extensions the Judge used
+and by the tier that committed, the cost block, and what the
 transport, the segmenter and the round deadline cost without failing an
 episode. ``--episodes-of <root>`` reports one run over another run's scored
 episodes.
@@ -19,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
+import re
 import statistics
 from collections import Counter
 from dataclasses import dataclass
@@ -385,6 +387,47 @@ def by_city(episodes: dict) -> dict[str, dict[str, int]]:
     return dict(sorted(out.items()))
 
 
+_PASS = re.compile(r"^extension_(\d+)\.json$")
+
+
+def judge_passes(workdir: Path) -> list[tuple[int, Path]]:
+    """``(n, path)`` per Judge record of the attempt,
+    ``flight/judge/extension_<n>.json``, by ascending ``n`` (the extensions
+    used before that pass)."""
+    found = []
+    for p in (workdir / "flight" / "judge").glob("extension_*.json"):
+        m = _PASS.match(p.name)
+        if m:
+            found.append((int(m.group(1)), p))
+    return sorted(found)
+
+
+def _stratum(out: dict, key: str, a) -> None:
+    cell = out.setdefault(key, {"n": 0, "SR": 0})
+    cell["n"] += 1
+    cell["SR"] += bool(a.metrics.get("SR"))
+
+
+def judge_lines(root: Path, episodes: dict) -> tuple[dict, dict]:
+    """``(extensions, tiers)``: scored episodes and successes by the
+    extensions the Judge used (the highest pass index on disk; ``no pass``
+    without one), and by the tier that committed (the row's ``commit_path``
+    after its last ``:``)."""
+    extensions: dict[str, dict[str, int]] = {}
+    tiers: dict[str, dict[str, int]] = {}
+    for a in episodes.values():
+        passes = judge_passes(root / str(a.row.get("workdir") or ""))
+        _stratum(extensions, str(passes[-1][0]) if passes else "no pass", a)
+        _stratum(tiers, str(a.row.get("commit_path") or "none").rsplit(":", 1)[-1], a)
+    ordered = dict(sorted(extensions.items(), key=lambda kv: (kv[0] == "no pass", kv[0])))
+    return ordered, dict(sorted(tiers.items(), key=lambda kv: (-kv[1]["n"], kv[0])))
+
+
+def strata_text(strata: dict) -> str:
+    """``key: SR k/n (x%)`` per stratum."""
+    return "  ".join(f"{k}: SR {pct(v['SR'], v['n'])}" for k, v in strata.items())
+
+
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers, every figure over ``only`` when given."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
@@ -430,6 +473,7 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "SR_ci": sr_interval(episodes),
         "by_city": by_city(episodes),
         "provenance": provenance(episodes),
+        **dict(zip(("judge_extensions", "commit_tiers"), judge_lines(root, episodes))),
         "cost": dataclasses.asdict(cost(episodes)),
         "transport_costs": transport_costs(episodes),
     }
@@ -477,6 +521,8 @@ def render(r: dict) -> None:
     )
     for line in provenance_lines(r["provenance"]):
         print(line)
+    print(f"Judge extensions used: {strata_text(r['judge_extensions'])}")
+    print(f"commit tier: {strata_text(r['commit_tiers'])}")
     for line in cost_lines(r["cost"]):
         print(line)
     for line in transport_cost_lines(r["transport_costs"]):
