@@ -155,7 +155,7 @@ def fly_one(
             if harness.mission is None:  # its forced Judge failed: the mission closed with no row
                 raise
             # As a station hears it: the stop is consumed, and the vehicle flies on.
-            log.exception("stop %s failed; flying on", stop.stop_id)
+            log.exception("at_stop %s failed; flying on", stop.stop_id)
             tour = harness.remaining()
             if not tour.stops:
                 return harness.end("commit", veh.pose())

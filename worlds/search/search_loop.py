@@ -446,8 +446,9 @@ class SearchLoop:
     def stop_taken_back_on_failure(self, *, stop_id: str, frame_idx: int) -> Iterator[None]:
         """Hold one stop's rounds through its finalize: a stop that raises
         leaves no Reasoner turn, so each Reasoner's turns since entry, the
-        stop in its history and the rankings it folded are taken back. A
-        failed stop's frame and masks are released."""
+        stop in its history and the rankings it folded are taken back. Its
+        detections, Examiner verdicts and graph checks stand: the camera saw
+        that frame. A failed stop's frame and masks are released."""
         with self._lock:
             s = self.state
             turns = {rid: len(r.messages) for rid, r in s.reasoners.items() if r is not None}
