@@ -35,7 +35,8 @@ A miss is charged to the last place the target was still held. A candidate is
 placed from any Judge pass's ``candidate_world_xy``, else, for a prior fid,
 from the bake (``candidate_coverage.place_prior``); the ring is the manifest's
 ``success_radius_m``. A baseline arm has no pre-flight rankings and is refused,
-as is a bench miss inside the ring with no replay record.
+as is a bench miss inside the ring with no replay record, and arms scored
+against different rings.
 
 Usage:
     python -m benchmarks.citynav.analysis.failure_stages <root> [<root> ...] [--episodes-of <root>] [--tiles DIR]
@@ -131,7 +132,11 @@ def read(root: Path, tiles: Path, only: set[str] | None = None, *, allow_partial
 
 def read_roots(roots: list[Path], tiles: Path, only: set[str] | None = None, *,
                allow_partial: bool = False) -> list[dict]:
-    return [read(root, tiles, only, allow_partial=allow_partial) for root in roots]
+    reads = [read(root, tiles, only, allow_partial=allow_partial) for root in roots]
+    rings = {r["ring_m"] for r in reads}
+    if len(rings) > 1:
+        raise SystemExit(f"the arms scored against different rings {sorted(rings)} m; refusing")
+    return reads
 
 
 def render(reads: list[dict]) -> None:

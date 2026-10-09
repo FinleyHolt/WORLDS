@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from benchmarks.citynav.analysis import arm_table, rows, run_report, replay_at_budget
+from benchmarks.citynav.analysis import arm_table, failure_stages, rows, run_report, replay_at_budget
 from benchmarks.citynav.analysis import candidate_coverage as cc
 from benchmarks.citynav.analysis import trajectory_outcomes as to
 from tests.citynav.synthetic_run import (
@@ -71,3 +71,5 @@ def test_arms_scored_against_different_rings_are_not_one_table(tmp_path):
         finish_run(tmp_path / name, manifest({**CONTROL_CONFIG, "success_radius_m": ring}))
     with pytest.raises(SystemExit, match="different rings"):
         cc.table([tmp_path / "k1", tmp_path / "k2"], tmp_path / "tiles")
+    with pytest.raises(SystemExit, match="different rings"):
+        failure_stages.read_roots([tmp_path / "k1", tmp_path / "k2"], tmp_path / "tiles")
