@@ -838,6 +838,7 @@ class WorldsCompiler:
             tour_stops,
             header={
                 "operator_text": turn.instruction,
+                "sam_concepts_union": result["sam_concepts_union"],
                 "per_reasoner_plans": per_reasoner_plans,
             },
         )

@@ -574,14 +574,16 @@ def write_compile(workdir, instruction: str, records: list[dict]) -> Path:
     """``compile/turn_0000/`` under ``workdir`` as a compile turn leaves it,
     written by the compiler's own workdir writer: one
     ``finalized/r<rid>.json`` per record and ``tour.json`` naming the
-    instruction. ``SearchLoop.restore_from_workdir`` arms the Reasoners from
-    it, as a resumed flight does. Returns ``workdir``."""
+    instruction and the records' concept union. ``SearchLoop.restore_from_workdir``
+    arms the Reasoners from it, as a resumed flight does. Returns ``workdir``."""
+    from worlds.search.reasoning.concept_union import concept_union
     from worlds.search.reasoning.workdir import CompileWorkdir
 
     out = CompileWorkdir(Path(workdir), 0)
     for rec in records:
         out.write_one_finalized(dict(rec))
-    out.write_tour([], header={"turn": 0, "operator_text": instruction})
+    out.write_tour([], header={"turn": 0, "operator_text": instruction,
+                               "sam_concepts_union": concept_union([rec["parse_tree"] for rec in records])})
     return Path(workdir)
 
 

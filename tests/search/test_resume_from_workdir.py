@@ -3,10 +3,10 @@
 The compile is the slow half of a mission and the field has the least time
 and the worst link to spend on it. Every compile turn already writes
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
-``SearchLoop.restore_from_workdir`` reads those records back, rebuilds the
-concept union as a fresh compile does (``concept_union``,
-placeholders dropped), re-arms exactly the Reasoners a fresh compile keeps (a
-plan that reaches a grounded question, ``compiler._is_alive_finalized``;
+``SearchLoop.restore_from_workdir`` reads those records back, restores the
+concept union the turn's ``tour.json`` records, re-arms exactly the
+Reasoners a fresh compile keeps (a plan that reaches a grounded question,
+``compiler._is_alive_finalized``;
 never a culled, dropped or broken one) and marks the instruction compiled.
 The records here are written by the engine's own writers
 (``compiler._finalize_reasoner`` through ``CompileWorkdir``), so a schema the
@@ -24,6 +24,7 @@ import pytest
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.compiler import _finalize_reasoner
+from worlds.search.reasoning.concept_union import concept_union
 from worlds.search.reasoning.workdir import CompileWorkdir
 from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph.model import ObjectGraph
@@ -37,17 +38,24 @@ def _plan(concepts: list[tuple[str, str]], noun: str = "red SUV") -> dict:
             "sam_concepts": [{"class": c, "role": r} for c, r in concepts]}
 
 
-def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str = INSTRUCTION) -> None:
+def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str = INSTRUCTION,
+                union: list[str] | None = None) -> None:
     """One compile turn as the compiler lands it: a finalized record per
-    Reasoner, and the tour the turn was made for."""
+    Reasoner, and the tour the turn was made for, with the concept union it
+    compiled with (``union``; by default the one a fresh compile builds from
+    these Reasoners)."""
     out = CompileWorkdir(workdir, turn)
+    records = []
     for rid, plan in plans.items():
         rec = _finalize_reasoner(rid, plan, seed=7 + rid)
         rec["interpret_plan"] = dict(plan)
         rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
         rec["questions"] = [{"id": f"r{rid}::q1", "kind": "leaf", "referent_fid": "parking_0"}]
         out.write_one_finalized(rec)
-    out.write_tour([], header={"turn": turn, "operator_text": words})
+        records.append(rec)
+    if union is None:
+        union = concept_union([rec["parse_tree"] for rec in records])
+    out.write_tour([], header={"turn": turn, "operator_text": words, "sam_concepts_union": union})
 
 
 @pytest.fixture
@@ -174,18 +182,14 @@ def test_a_resume_rearms_only_the_reasoners_a_compile_keeps(tmp_path: Path, loop
                 tour_plan_observations=None),  # the race's cull
     ):
         out.write_one_finalized(rec)
-    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
+    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION, "sam_concepts_union": ["red suv"]})
     summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
     assert summary["reasoners_armed"] == [0] and loop.state.reasoner_alive_rids == {0}
 
 
 @pytest.mark.parametrize("placeholder", ["none", "N/A", "null"])
-def test_a_resumed_union_drops_the_placeholders_a_fresh_one_drops(tmp_path: Path, loop, placeholder):
-    out = CompileWorkdir(tmp_path, 0)
-    out.write_one_finalized(_record(0, [("red SUV", "target"), (placeholder, "anchor")]))
-    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
-    summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
-    assert summary["sam_concepts"] == ["red suv"]
+def test_the_concept_union_drops_placeholder_concepts(placeholder):
+    assert concept_union([_plan([("red SUV", "target"), (placeholder, "anchor")])]) == ["red suv"]
 
 
 def test_a_resumed_flight_flies_the_restored_turns_tour(tmp_path: Path):
@@ -230,26 +234,6 @@ def test_a_resumed_flight_harness_flies_the_restored_turns_tour(tmp_path: Path, 
     assert [s.stop_id for s in tour.stops] == []
 
 
-@pytest.mark.parametrize("unarmed", ["cancelled", "unfinished"])
-def test_a_resumed_union_keeps_the_concepts_of_a_reasoner_not_armed(unarmed):
-    """A fresh compile unions every parsed Interpret before the race; a
-    Reasoner the race culled, or whose Ground and Ask raised, still adds its
-    concepts on resume, and is still not armed."""
-    from worlds.search import resume
-    from worlds.search.reasoning import compiler as C
-    from worlds.search.reasoning.concept_union import concept_union
-
-    plans = {0: _plan([("car", "target")]), 1: _plan([("truck", "target")])}
-    rows = [C._interpret_row(i, i, plans[i], error=None) for i in plans]
-    fresh = concept_union([h["parse_tree"] for h in rows])
-    lost = (C._cancelled_record(rows[1], reason="first_m") if unarmed == "cancelled"
-            else C._unfinished_record(rows[1], rid=1, error="ground_and_ask: boom"))
-    records = [C._finalize_reasoner(0, plans[0], seed=0), lost]
-
-    assert resume._concept_union(records) == fresh
-    assert not C._is_alive_finalized(lost)
-
-
 def test_a_turn_that_kept_no_reasoner_is_never_the_one_restored(tmp_path: Path, loop):
     """A turn whose every Reasoner was lost at Ground and Ask still names
     concepts, but a fresh compile kept nothing from it and did not mark the
@@ -281,6 +265,20 @@ def test_a_revised_mission_resumes_the_turn_compiled_for_the_asked_words(tmp_pat
         loop.restore_from_workdir(tmp_path, instruction="Fly to the pool.")
 
 
+def test_a_resumed_follow_on_turn_restores_the_union_the_mission_flew(tmp_path: Path, loop) -> None:
+    """A follow-on turn's records are only the Reasoners it continued, while
+    the mission flew the first compile's whole union; resume restores that
+    union, culled Reasoners' concepts included."""
+    revised = "Find my red SUV. It is by the garage."
+    _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target"), ("car", "anchor")]),
+                              1: _plan([("red SUV", "target"), ("parking lot", "anchor")])})
+    flown = json.loads((tmp_path / "compile" / "turn_0000" / "tour.json").read_text())["sam_concepts_union"]
+    assert "parking lot" in flown
+    _write_turn(tmp_path, 1, {0: _plan([("red SUV", "target"), ("car", "anchor")])}, words=revised, union=flown)
+    summary = loop.restore_from_workdir(tmp_path, instruction=revised)
+    assert summary["turn"] == 1 and summary["sam_concepts"] == flown and loop.pushed == [flown]
+
+
 def test_the_revision_itself_resumes_its_own_turn(tmp_path: Path, loop) -> None:
     revised = "Find my red SUV. It is on the roof now."
     _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target")])})
@@ -307,7 +305,7 @@ def test_a_revision_after_a_resume_reuses_each_reasoners_interpret_plan(tmp_path
                                          reasoner_id=0, examiner_enabled=True)
     out = CompileWorkdir(tmp_path, 0)
     out.write_one_finalized(rec)
-    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
+    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION, "sam_concepts_union": concept_union([plan])})
     loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
     _, plans = compile_turn.delta_reuse(loop.state)
     assert expected_anchor_names(plans.get(0) or {}) == expected_anchor_names(plan) != []

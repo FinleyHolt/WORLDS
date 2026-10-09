@@ -7,8 +7,8 @@ when the field has the least time and the worst link to spend on the
 compile. Every compile turn already lands
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
 :func:`restore_from_workdir` reads one turn back into the loop's state as
-lines 1-5 would have left it: the concept union rebuilt by the same builder
-a fresh compile uses (and pushed to the segmenter), every Reasoner a fresh
+lines 1-5 would have left it: the concept union the turn flew, read off its
+``tour.json`` (and pushed to the segmenter), every Reasoner a fresh
 compile keeps (a plan that reaches a grounded question) re-armed with its
 Interpret plan, observations and question forest, the target noun, and the
 instruction marked compiled.
@@ -33,7 +33,6 @@ from pathlib import Path
 from typing import Any
 
 from worlds.search.reasoning.compiler import _is_alive_finalized
-from worlds.search.reasoning.concept_union import concept_union
 
 log = logging.getLogger(__name__)
 
@@ -108,19 +107,10 @@ def _turn_records(compile_root: Path, idx: int) -> list[dict]:
     return [r for r in recs if isinstance(r, dict)]
 
 
-def _concept_union(records: list[dict]) -> list[str]:
-    """The turn's concept union, as a fresh compile builds it: every
-    Reasoner's parsed Interpret, armed or not."""
-    return concept_union([
-        rec["parse_tree"] for rec in records
-        if rec.get("reasoner_id") is not None and isinstance(rec.get("parse_tree"), dict)
-    ])
-
-
 def _latest_restorable_turn(compile_root: Path, instruction: str) -> tuple[int, list[dict], list[str]]:
     """The highest turn compiled for ``instruction`` that kept a Reasoner
-    and whose concept union, rebuilt as a fresh compile builds it, names at
-    least one SAM concept: the turn, its records and that union. A turn
+    and whose concept union (its ``tour.json``'s) names at least one SAM
+    concept: the turn, its records and that union. A turn
     compiled for other words is skipped, and when only such turns are
     restorable the resume is refused: restoring one would fly its plan
     under ``instruction``, with ``should_compile`` declining to recompile."""
@@ -132,10 +122,11 @@ def _latest_restorable_turn(compile_root: Path, instruction: str) -> tuple[int, 
     other: tuple[int, str] | None = None
     for turn in reversed(turns):
         records = _turn_records(compile_root, turn)
-        union = _concept_union(records)
+        header = _turn_header(compile_root, turn)
+        union = [str(c) for c in header.get("sam_concepts_union") or []]
         if not (union and any(_is_alive_finalized(r) for r in records)):
             continue
-        words = _turn_words(compile_root, turn)
+        words = str(header.get("operator_text") or "").strip()
         if words and words != instruction.strip():
             other = other or (turn, words)
             continue
@@ -155,14 +146,14 @@ def _latest_restorable_turn(compile_root: Path, instruction: str) -> tuple[int, 
     )
 
 
-def _turn_words(compile_root: Path, turn: int) -> str:
-    """The instruction turn ``turn``'s ``tour.json`` records; empty when it
-    records none."""
+def _turn_header(compile_root: Path, turn: int) -> dict:
+    """Turn ``turn``'s ``tour.json``: the instruction it was compiled for
+    and the concept union it flew; empty when unreadable."""
     try:
         doc = json.loads((compile_root / f"turn_{turn:04d}" / "tour.json").read_text())
     except (OSError, ValueError):
-        return ""
-    return str(doc.get("operator_text") or "").strip()
+        return {}
+    return doc if isinstance(doc, dict) else {}
 
 
 def _arm_restored(

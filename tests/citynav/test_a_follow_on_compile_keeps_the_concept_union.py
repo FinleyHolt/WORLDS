@@ -61,6 +61,9 @@ def test_a_follow_on_compile_keeps_the_concept_union(wire, monkeypatch):
     seeds = {r["reasoner_id"]: r["seed"] for r in first["reasoners"]}
     assert all(r["seed"] == seeds[r["reasoner_id"]] is not None for r in follow_on["reasoners"])
     assert follow_on["sam_concepts_union"] == union
+    # The turn's tour.json carries the union it flew, which resume restores.
+    (tour,) = wire.out.rglob("compile/turn_*/tour.json")
+    assert json.loads(tour.read_text())["sam_concepts_union"] == union
     assert pushed == [union]
     # Ask on the follow-on turn is served the episode's union.
     asks = serve.user_texts("ask")
