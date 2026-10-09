@@ -120,7 +120,8 @@ def stamp_engine_costs(
     """The engine's own costs on its row: stop results the round deadline
     discarded, what the transport cost without failing the episode
     (Reasoners lost in the compile, SAHI tiles unanswered, Reasoner rounds
-    ended without a ranking), and the detected nodes after each fold."""
+    ended without a ranking), the detected nodes after each fold, the
+    frames segmented and Phase A's seconds."""
     rec["metrics"]["late_stop_results"] = late_stop_results
     rec["metrics"]["reasoners_lost_to_transport"] = reasoners_lost_to_transport
     rec["metrics"]["sam_tiles_failed"] = int(perception.sahi_tiles_failed)
@@ -128,4 +129,6 @@ def stamp_engine_costs(
         search_loop.state.stop_rounds_lost_to_transport
     )
     rec["metrics"]["detected_nodes_by_stop"] = list(state.detected_nodes_by_stop)
+    rec["metrics"]["sam_frames"] = len(state.detected_nodes_by_stop)
+    rec["metrics"]["perception_s"] = round(state.perception_s, 2)
     return rec

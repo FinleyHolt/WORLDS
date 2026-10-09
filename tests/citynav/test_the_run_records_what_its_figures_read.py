@@ -7,7 +7,9 @@ record carries. ``run/graph.json`` places every detected node as the last
 fold left it (``{fid: [x, y, class, observation_count, confidence]}``), so a
 reader can place any detection the Examiner graded, and a crash after the
 sweep keeps it; the row counts the detected nodes after each fold
-(``metrics.detected_nodes_by_stop``). Vacuity floor: the episode flew at
+(``metrics.detected_nodes_by_stop``), the frames it segmented
+(``metrics.sam_frames``) and Phase A's wall, render, segment and fold
+(``metrics.perception_s``). Vacuity floor: the episode flew at
 least one stop and the graph holds the detection the row counts.
 """
 
@@ -44,6 +46,7 @@ def test_every_stop_records_its_checks_in_both_arms(wire, config):
     by_stop = m["detected_nodes_by_stop"]
     assert len(by_stop) == len(stops) and by_stop[-1] == m["detected_nodes"]
     assert by_stop == sorted(by_stop)
+    assert m["sam_frames"] == len(stops) and 0.0 < m["perception_s"] < m["wall_s"]
 
 
 def _check_graph(attempt, detected_nodes: int) -> None:

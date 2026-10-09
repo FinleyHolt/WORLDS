@@ -92,12 +92,9 @@ def perceive_stops(
         search_loop=search_loop,
     )
     write_detected_graph(state=state, search_loop=search_loop)
-    log.info(
-        "perception pass=%d: %d stops in %.1fs",
-        pass_idx,
-        len(frames),
-        time.perf_counter() - t0,
-    )
+    wall_s = time.perf_counter() - t0
+    state.perception_s += wall_s
+    log.info("perception pass=%d: %d stops in %.1fs", pass_idx, len(frames), wall_s)
     return PassPerception(
         frames=frames, n_with_detections=sum(1 for d in detections if list(d))
     )
