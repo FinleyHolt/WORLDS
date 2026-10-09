@@ -81,7 +81,7 @@ def test_every_command_answers_in_order(tmp_path):
     assert events[6]["fid"] == "parking_3" and events[6]["xy"] == [30.0, 40.0]
     assert events[7]["row"]["commit_fid"] == "parking_3"
     assert ("at_stop", "stop_001", {"x": 30.0, "y": 40.0, "z": 86, "heading_deg": 0}, (6, 8, 3),
-            [[0, 1], [1, 1], [1, 0], [0, 0]]) in stub.calls
+            [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]) in stub.calls
     assert stub.calls[-1][0] == "end"
 
 
@@ -106,6 +106,10 @@ def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop
         {"stop_id": "stop_000", "pose": {**good, "z": "high"}},
         {"stop_id": "stop_000", "pose": [30, 40]},
         {"pose": good},
+        {"stop_id": "stop_000", "pose": {**good, "heading_deg": float("nan")}},
+        {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1], [1, 1], [1, 0]]},
+        {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1], [1, 1], [1, "west"], [0, 0]]},
+        {"stop_id": "stop_000", "pose": good, "frame_corners_xy": [[0, 1, 2], [1, 1], [1, 0], [0, 0]]},
     ]
     lines = [{"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0]},
              *({"cmd": "at_stop", **b} for b in bad),

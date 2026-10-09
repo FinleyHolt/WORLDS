@@ -21,7 +21,7 @@ newline-delimited JSON:
     out  {"event": "ended", "row": {...}}             the mission closed (after "end", or with no commit)
     out  {"event": "transcript", "kind", "said", ...}  as the harness says it
     out  {"event": "fatal", "cmd", "detail"}          the command failed; a failed start closes the mission it opened, and an end whose forced Judge failed closes it with no row; after any other the mission stays open at the pose the command reported: a failed tasking keeps the tour being flown, and a failed at_stop has consumed its stop and left no Reasoner turn, so the next at_stop is the tour's next stop (past the last, a tasking or end follows); an at_stop whose forced Judge failed closed the mission with no row
-    out  {"event": "error", "detail"}                 a line that is not a JSON object, an unknown cmd, or an at_stop whose stop_id, pose or frame cannot be read; the mission is untouched (an at_stop's stop stands)
+    out  {"event": "error", "detail"}                 a line that is not a JSON object, an unknown cmd, or an at_stop whose stop_id, pose, frame or frame_corners_xy cannot be read; the mission is untouched (an at_stop's stop stands)
     out  {"event": "bye"}                             after shutdown
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
@@ -38,6 +38,7 @@ import base64
 import io
 import json
 import logging
+import math
 import os
 import sys
 
@@ -50,11 +51,28 @@ from worlds.search.reasoning.errors import BlockAssetError
 log = logging.getLogger(__name__)
 
 
-def _pose(d: dict) -> dict[str, float | None]:
-    def num(key: str) -> float | None:
-        return None if d.get(key) is None else float(d[key])
+def _num(v) -> float:
+    v = float(v)
+    if not math.isfinite(v):
+        raise ValueError(f"{v} is not a finite number")
+    return v
 
-    return {"x": float(d["x"]), "y": float(d["y"]), "z": num("z"), "heading_deg": num("heading_deg")}
+
+def _pose(d: dict) -> dict[str, float | None]:
+    def opt(key: str) -> float | None:
+        return None if d.get(key) is None else _num(d[key])
+
+    return {"x": _num(d["x"]), "y": _num(d["y"]), "z": opt("z"), "heading_deg": opt("heading_deg")}
+
+
+def _corners(req: dict) -> list[tuple[float, float]] | None:
+    """The frame's footprint: exactly four finite ``[x, y]`` corners, or None."""
+    if req.get("frame_corners_xy") is None:
+        return None
+    corners = [(_num(x), _num(y)) for x, y in req["frame_corners_xy"]]
+    if len(corners) != 4:
+        raise ValueError(f"frame_corners_xy wants four [x, y] corners, got {len(corners)}")
+    return corners
 
 
 def _frame(req: dict) -> np.ndarray | None:
@@ -110,11 +128,11 @@ def serve(harness: FlightHarness, inp, out) -> int:
             elif cmd == "at_stop":
                 try:
                     stop_id, pose, frame = str(req["stop_id"]), _pose(req["pose"]), _frame(req)
+                    corners = _corners(req)
                 except Exception as exc:  # the request, not the mission, is at fault
                     emit({"event": "error", "detail": f"at_stop: {type(exc).__name__}: {exc}"})
                     continue
-                emit(harness.at_stop(stop_id, pose, frame,
-                                     frame_corners_xy=req.get("frame_corners_xy")).as_json())
+                emit(harness.at_stop(stop_id, pose, frame, frame_corners_xy=corners).as_json())
             elif cmd == "end":
                 row = harness.end(req.get("reason") or "commit", _pose(req["pose"]) if req.get("pose") else None)
                 emit({"event": "ended", "row": row})
