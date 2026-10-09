@@ -340,9 +340,9 @@ class FlightHarness:
                 sl.advance_at_stop_finalize(
                     prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
                 )
-            self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
             # A stop whose round completed is a visit.
             m.state.record_visit()
+            self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
         finally:
             # A stop is flown once: a failed one is consumed as a completed one is.
             m.frame_counter += 1

@@ -1,9 +1,10 @@
-"""A failed at_stop leaves no Reasoner turn.
+"""A failed at_stop leaves no Reasoner turn, and a completed one is a visit.
 
 A failed stop is consumed whole: every Reasoner round that finished before
 the failure is taken back (its transcript turns and the stop in its
 history), the rankings stay as they stood, and the stop's frame and masks
-are released. Vacuity floor: the first Reasoner's round really appended turns and
+are released. A stop whose round completed is a visit even when saying so
+fails. Vacuity floor: the first Reasoner's round really appended turns and
 ranked a candidate before the failure, and the stop's frame was folded.
 """
 
@@ -79,3 +80,16 @@ def test_a_stop_record_that_cannot_be_written_takes_back_the_ranking(tmp_path, m
     assert s.reasoner_candidates == {} and s.stop_round_seq == 0
     assert s.reasoner_stop_history == {0: [], 1: []} and s.perception_by_step == {}
 
+
+
+def test_a_completed_stop_is_a_visit_when_saying_so_fails(tmp_path, monkeypatch):
+    h, _engine = _harness(tmp_path, monkeypatch, [])
+
+    def deaf(row):
+        if row["kind"] == "stop":
+            raise BrokenPipeError("station gone")
+
+    h.on_transcript = deaf
+    with pytest.raises(BrokenPipeError):
+        h.at_stop("stop_000", POSE)
+    assert h.mission.state.visited_xy == [(0.0, 0.0), (10.0, 20.0)]
