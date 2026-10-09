@@ -2,9 +2,10 @@
 
 The mean at stop i is over the episodes that folded at least i + 1 frames;
 the end distribution is over every scored episode, an abort (no per-stop
-list) at its row's count. ``--episodes-of`` restricts the read, and
+list) at its row's count, but a crash, whose row records no graph, is
+counted apart. ``--episodes-of`` restricts the read, and
 ``--json`` prints the same numbers. Vacuity floor: three episodes of
-different lengths, one of them an abort.
+different lengths, one of them an abort, and a crash.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ def _arm(root):
     episode(root, "a", sr=1, metrics={"detected_nodes": 3, "detected_nodes_by_stop": [1, 3]})
     episode(root, "b", sr=0, metrics={"detected_nodes": 5, "detected_nodes_by_stop": [2, 4, 5]})
     episode(root, "abort", sr=0, steps=0, metrics={"detected_nodes": 0})
+    episode(root, "crash", sr=0, status="crashed", metrics={"detected_nodes": 0})
     return finish_run(root)
 
 
@@ -28,7 +30,7 @@ def test_the_panel_is_the_mean_by_stop_and_the_end_distribution(tmp_path, capsys
     root = _arm(tmp_path / "full")
     assert graph_growth.main([str(root), "--json"]) == 0
     (panel,) = json.loads(capsys.readouterr().out)
-    assert panel["episodes"] == 3
+    assert (panel["episodes"], panel["crashed_left_out"]) == (3, 1)
     assert panel["by_stop"] == [
         {"stop": 0, "episodes": 2, "mean": 1.5},
         {"stop": 1, "episodes": 2, "mean": 3.5},
@@ -38,7 +40,8 @@ def test_the_panel_is_the_mean_by_stop_and_the_end_distribution(tmp_path, capsys
                             "histogram": {"0": 1, "3": 1, "5": 1}}
     assert graph_growth.main([str(root)]) == 0
     out = capsys.readouterr().out
-    assert "detected nodes at the end over 3 episodes: mean 2.67, median 3, max 5" in out
+    assert ("detected nodes at the end over 3 episodes (1 crashed left out): mean 2.67, median 3, max 5"
+            in out)
 
 
 def test_episodes_of_restricts_the_read(tmp_path, capsys):

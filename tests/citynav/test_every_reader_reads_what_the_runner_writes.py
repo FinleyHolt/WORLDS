@@ -120,7 +120,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
         (replay_at_budget.main, [root, "--budget", "100"], lambda j: j["roots"][0]["scored"], 5),
         (trajectory_outcomes.main, [root], lambda j: j[0]["n"], 5),
         (leg_accuracy.main, [root], lambda j: j[0]["completed"], 3),
-        (graph_growth.main, [root], lambda j: j[0]["episodes"], 5),
+        (graph_growth.main, [root], lambda j: (j[0]["episodes"], j[0]["crashed_left_out"]), (4, 1)),
         (verification.main, [root], lambda j: (j[0]["episodes_with_stops"], j[0]["stops"]), (3, 3)),
         (examiner_calibration.main, [root], lambda j: (j[0]["verdicts"], j[0]["unplaced"]), (0, 0)),
         (stage_cost.main, [root], lambda j: (j[0]["n"], j[0]["usage_mismatch"]), (5, 0)),

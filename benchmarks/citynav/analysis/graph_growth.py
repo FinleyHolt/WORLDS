@@ -4,8 +4,9 @@
 Every scored episode counts. Its row's ``metrics.detected_nodes`` is the
 detected nodes in the graph at the episode's end; its
 ``metrics.detected_nodes_by_stop`` lists the count after each fold, in fold
-order. An episode that folded no frame (a pre-flight abort, a crash, a
-baseline) has no per-stop list and ends at its row's count.
+order. An episode that folded no frame (a pre-flight abort, a baseline)
+has no per-stop list and ends at its row's count. A crash's row records
+no graph, so a crash is left out of both and counted apart.
 
   by stop        at stop index i, the mean count over the episodes that
                  folded at least i + 1 frames, and how many those are
@@ -33,7 +34,11 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
     scored = _rows.load_scored(root, only, allow_partial=allow_partial)
     end: list[int] = []
     by_stop: list[list[int]] = []
+    crashed = 0
     for eid, m in scored.metrics.items():
+        if _rows.is_crashed(scored.episodes[eid].row):
+            crashed += 1
+            continue
         if not isinstance(m.get("detected_nodes"), int):
             raise SystemExit(f"{root}: {eid} carries no metrics.detected_nodes; refusing")
         end.append(m["detected_nodes"])
@@ -45,6 +50,7 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
         "root": str(root),
         "selection": _rows.selection_line(scored),
         "episodes": len(end),
+        "crashed_left_out": crashed,
         "end": {
             "mean": statistics.fmean(end) if end else None,
             "median": statistics.median(end) if end else None,
@@ -63,7 +69,8 @@ def render(r: dict) -> None:
     if not r["episodes"]:
         print("no scored episode")
         return
-    print(f"detected nodes at the end over {r['episodes']} episodes: mean {e['mean']:.2f}, "
+    print(f"detected nodes at the end over {r['episodes']} episodes ({r['crashed_left_out']} crashed left out): "
+          f"mean {e['mean']:.2f}, "
           f"median {e['median']:g}, max {e['max']}")
     print("  histogram (nodes: episodes): "
           + ", ".join(f"{k}: {v}" for k, v in e["histogram"].items()))
