@@ -10,8 +10,8 @@ compile. Every compile turn already lands
 lines 1-5 would have left it: the concept union rebuilt by the same builder
 a fresh compile uses (and pushed to the segmenter), every Reasoner a fresh
 compile keeps (a plan that reaches a grounded question) re-armed with its
-observations and question forest, the target noun, and the instruction
-marked compiled.
+Interpret plan, observations and question forest, the target noun, and the
+instruction marked compiled.
 
 A rebuilt Reasoner has no round-0 transcript, and the per-stop packet never
 repeats the instruction, so each is seeded with one user turn naming the

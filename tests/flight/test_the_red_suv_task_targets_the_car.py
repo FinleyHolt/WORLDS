@@ -1,6 +1,6 @@
 """The red SUV task scores against the car the operator identified.
 
-The field sortie's mission 4 committed ``detected_0``, the red SUV on the
+The field sortie's Task 3 committed ``detected_0``, the red SUV on the
 Via Ortega Garage's top deck, at world (805.0, 785.0) (the committed node's
 ``world_xy`` and the row's ``pred_xy``); the operator, who parked it,
 identified it as his. Task 3's target is that position. Vacuity floor: the

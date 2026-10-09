@@ -368,9 +368,8 @@ would give ±4.4.
 ## Flying the method
 
 [`benchmarks/flight/`](benchmarks/flight/) runs the method with a vehicle in
-the loop, as in the quadrotor case study (§IV): the mission stays open while
-the vehicle flies to each stop and reports where it is and what its camera
-sees.
+the loop: the mission stays open while the vehicle flies to each stop and
+reports where it is and what its camera sees.
 
 | Part | What it does | Where |
 | --- | --- | --- |
