@@ -109,6 +109,8 @@ def test_an_at_stop_whose_pose_or_frame_does_not_decode_is_an_error_and_the_stop
         {"stop_id": "stop_000", "pose": good, "frame_corners_xy": corners},
         {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[1, 1]] * 4},
         {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[0, 0], [1, 1], [2, 2], [3, 3]]},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[1, 1], [0, 1], [0, 0], [1, 0]]},
+        {"stop_id": "stop_000", "pose": good, "frame_b64": b64, "frame_corners_xy": [[0, 1], [1, 1], [0, 0], [2, 0]]},
         {"stop_id": "stop_000", "pose": good, "frame": str(tmp_path / "missing.jpg")},
         {"stop_id": "stop_000", "pose": good, "frame_b64": "not base64 of an image"},
         {"stop_id": "stop_000", "pose": {"x": "east", "y": 40}},

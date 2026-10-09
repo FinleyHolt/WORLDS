@@ -29,12 +29,13 @@ field is a non-empty JSON string, a number is a finite JSON number, a pair
 ``[x, y]`` holds two, a pose is an object with ``x`` and ``y`` (``z`` and
 ``heading_deg`` optional), a frame is a readable image given as one of
 ``frame`` or ``frame_b64``, and ``frame_corners_xy`` comes with a frame and
-encloses an area. The optional fields (``heading_deg``, ``episode_id``,
-``target_xy``, a tasking's or end's ``pose``, ``frame``/``frame_b64``,
-``frame_corners_xy``, ``reason``) are each absent only when missing or
-null. A command with a field that does not decode is answered ``error``
-and changes nothing: a start opens no mission, and a tasking, at_stop or
-end leaves the open mission as it was (an at_stop's stop stands).
+is a convex footprint in the order ``[FL, FR, BR, BL]``. The optional
+fields (``heading_deg``, ``episode_id``, ``target_xy``, a tasking's or
+end's ``pose``, ``frame``/``frame_b64``, ``frame_corners_xy``, ``reason``)
+are each absent only when missing or null. A command with a field that
+does not decode is answered ``error`` and changes nothing: a start opens
+no mission, and a tasking, at_stop or end leaves the open mission as it
+was (an at_stop's stop stands).
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
 station converts lon/lat and height above launch at its side. ``frame`` is
@@ -94,15 +95,17 @@ def _pose(d: dict) -> dict[str, float | None]:
 
 
 def _corners(req: dict) -> list[tuple[float, float]] | None:
-    """The frame's footprint: exactly four finite ``[x, y]`` corners enclosing an area, or None."""
+    """The frame's footprint: four finite ``[x, y]`` corners ``[FL, FR, BR, BL]``
+    that turn clockwise seen from above at every corner (a convex quad), or None."""
     if req.get("frame_corners_xy") is None:
         return None
     corners = [_xy(p) for p in req["frame_corners_xy"]]
     if len(corners) != 4:
         raise ValueError(f"frame_corners_xy wants four [x, y] corners, got {len(corners)}")
-    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1])) / 2
-    if abs(area) <= 1e-6:
-        raise ValueError(f"frame_corners_xy {corners} enclose no area")
+    turns = [(x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)
+             for (x0, y0), (x1, y1), (x2, y2) in zip(corners, corners[1:] + corners[:1], corners[2:] + corners[:2])]
+    if not all(t < -1e-6 for t in turns):
+        raise ValueError(f"frame_corners_xy {corners} are not a convex [FL, FR, BR, BL] footprint (clockwise from above)")
     return corners
 
 
