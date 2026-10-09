@@ -4,12 +4,12 @@ Every figure is over the episodes ``rows.load_scored`` scores, from the
 runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
 headline: SR's 95% intervals (Wilson's, and a bootstrap that resamples
 targets) and SR by city, pre-takeoff aborts and crashes (both scored
-failures), SR given entry, SR by selected-node provenance, SR by the
-extensions the Judge used and by the tier that committed, upstream's NE,
-the cost block with the worker hours spent perceiving and the requests
-cancelled before the serve reported their usage (and a baseline's call
-modes), and what the transport, the segmenter and the round deadline cost
-without failing an episode. ``--episodes-of <root>`` reports one run over
+failures), SR given entry, SR by selected-node provenance (the method's
+runs), SR by the extensions the Judge used and by the tier that committed,
+upstream's NE, the cost block with the worker hours spent perceiving and
+the requests cancelled before the serve reported their usage (and a
+baseline's call modes), and what the transport, the segmenter and the round
+deadline cost without failing an episode. ``--episodes-of <root>`` reports one run over
 another run's scored episodes.
 
 Usage:
@@ -506,6 +506,7 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
     episodes, stats = read.episodes, read.stats
     scored = read.metrics
+    policy = (read.manifest.get("method") or {}).get("policy")
     n = len(scored)
     if n == 0:
         raise SystemExit(
@@ -548,13 +549,14 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "sr_without_osr": joint[(False, True)],
         "SR_ci": sr_interval(episodes),
         "by_city": by_city(episodes),
-        "provenance": provenance(episodes),
+        # A baseline commits a label of its own, not a node of the graph.
+        "provenance": provenance(episodes) if policy == "worlds" else {},
         **dict(zip(("judge_extensions", "commit_tiers"), judge_lines(root, episodes))),
         "NE": navigation_error(scored),
         "cost": dataclasses.asdict(cost(episodes)),
         "perception": perception(episodes),
         "cancelled": cancelled(episodes),
-        "call_modes": call_modes(root, episodes, (read.manifest.get("method") or {}).get("policy")),
+        "call_modes": call_modes(root, episodes, policy),
         "transport_costs": transport_costs(episodes),
     }
 
