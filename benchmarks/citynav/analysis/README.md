@@ -67,6 +67,13 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
 
+Three panels read what the runner records for them (every reader below
+takes `--episodes-of` and `--json`):
+
+| Panel | Command |
+| --- | --- |
+| Graph growth per arm: mean detected nodes after each stop's fold (`metrics.detected_nodes_by_stop`), and their distribution at the episode's end (`metrics.detected_nodes`) | `graph_growth output/full output/no_examiner` |
+
 `run_report` also prints the serve's prefix-cache hit rate
 (`llm_usage.cached_tokens` over `prompt_tokens`, over the rows that carry
 the count; `n/a` when none does), and what the transport, the segmenter and

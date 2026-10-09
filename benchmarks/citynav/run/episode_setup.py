@@ -52,6 +52,8 @@ class EpisodeState:
     # the sweep; the replay starts it at the episode's start heading.
     heading_deg: float = 0.0
     belief_snapshot: SearchSnapshot | None = None
+    # The detected nodes in the graph after each fold, in fold order.
+    detected_nodes_by_stop: list[int] = field(default_factory=list)
 
     def record_visit(self) -> None:
         self.visited_xy.append(self.pose_xy)

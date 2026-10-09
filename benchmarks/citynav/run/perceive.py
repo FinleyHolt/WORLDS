@@ -6,14 +6,17 @@ is twice the height above the block's ground level, rendered at the requested
 waypoint, not at the pose the executor reaches. Four steps, each over the
 pass's stops in tour order: place (A1), render (A2), segment (A3), fold
 (A4). Each stop keeps the pose its frame was rendered from, which the
-Examiner's prep and the replay read.
+Examiner's prep and the replay read. After the folds, ``run/graph.json``
+places every detected node (:func:`write_detected_graph`).
 """
 
 from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import time
+from pathlib import Path
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +29,7 @@ from worlds.perception.observation import crop_observation
 from worlds.perception.ortho.detection_stamping import project_and_stamp_ortho_detections
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
 from worlds.search.reasoning.errors import BlockAssetError
+from worlds.search.reasoning.workdir import write_json_atomic
 
 if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
@@ -87,6 +91,7 @@ def perceive_stops(
         frames, observations, detections, state=state,
         search_loop=search_loop,
     )
+    write_detected_graph(state=state, search_loop=search_loop)
     log.info(
         "perception pass=%d: %d stops in %.1fs",
         pass_idx,
@@ -230,3 +235,21 @@ def fold_stops(
             view_corners=obs.ortho_view_corners_xy,
         )
         state.belief_snapshot = search_loop.snapshot()
+        state.detected_nodes_by_stop.append(len(_detected(state.graph)))
+
+
+def _detected(graph) -> dict:
+    return {fid: n for fid, n in graph.nodes.items() if n.provenance == "detected"}
+
+
+def write_detected_graph(*, state: EpisodeState, search_loop) -> None:
+    """``run/graph.json`` under ``SEARCH_COMPILE_WORKDIR``: every detected
+    node as ``{fid: [x, y, class, observation_count, confidence]}``, its
+    world position its centroid cell's centre. Only a fold changes a
+    detected node, so the last pass's write is the episode's graph."""
+    table = {
+        fid: [*search_loop.world_xy_for_node(fid), n.class_name, int(n.observation_count),
+              float(n.confidence)]
+        for fid, n in _detected(state.graph).items()
+    }
+    write_json_atomic(Path(os.environ["SEARCH_COMPILE_WORKDIR"]) / "run" / "graph.json", table)

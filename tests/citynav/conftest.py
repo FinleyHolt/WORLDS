@@ -259,7 +259,8 @@ def sweep(monkeypatch, replay_cfg):
             viewpoints=list(viewpoints), cursor=0)
         if state is None:
             state = SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
-                                    step_idx=0, belief_snapshot=None)
+                                    step_idx=0, belief_snapshot=None,
+                                    graph=SimpleNamespace(nodes={}), detected_nodes_by_stop=[])
         assets = SimpleNamespace(
             bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
             cell_size_m=2.0, grid_shape=tuple(grid_shape),
