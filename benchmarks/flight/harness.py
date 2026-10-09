@@ -130,7 +130,6 @@ class _Mission:
     workdir: Path
     target_xy: tuple[float, float] | None
     assets: Any
-    graph: Any
     state: EpisodeState
     perception: Any
     search_loop: SearchLoop
@@ -201,7 +200,7 @@ class FlightHarness:
 
     # -- the mission ---------------------------------------------------------
 
-    def _open_mission(
+    def start(
         self,
         *,
         instruction: str,
@@ -210,9 +209,13 @@ class FlightHarness:
         heading_deg: float = 0.0,
         episode_id: str | None = None,
         target_xy: tuple[float, float] | None = None,
-    ) -> None:
-        """Open a mission at the launch pose, up to but not including the
-        compile, which :meth:`start` runs."""
+    ) -> Tour:
+        """Open a mission at the launch pose and compile the instruction.
+
+        Returns the tour to fly; an empty one means no Reasoner grounded a
+        stop, and :meth:`end` lands the row (a revision may still compile
+        one). A compile that raises closes the mission, and no row lands.
+        """
         if self.mission is not None:
             raise RuntimeError(f"mission {self.mission.mission_id} is open; end it first")
         assets, graph = load_block_graph(map_name)
@@ -238,7 +241,7 @@ class FlightHarness:
             self.mission = _Mission(
                 mission_id=mission_id, map_name=map_name, instruction=instruction, workdir=workdir,
                 target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
-                assets=assets, graph=graph, state=state, perception=engine.perception,
+                assets=assets, state=state, perception=engine.perception,
                 search_loop=engine.search_loop, tile_frame=engine.tile_frame,
                 ground_z=ground, cruise_z=cruise_z, log_handler=handler,
             )
@@ -248,18 +251,8 @@ class FlightHarness:
             raise
         log.info("mission %s: %r from %s (cruise z=%.1f)", mission_id, instruction, state.pose_xy, cruise_z)
         self._say("instruction", instruction)
-
-    def start(self, **kw) -> Tour:
-        """Open a mission at the launch pose and compile the instruction.
-
-        Returns the tour to fly; an empty one means no Reasoner grounded a
-        stop, and :meth:`end` lands the row (a revision may still compile
-        one). A compile that raises closes
-        the mission, and no row lands.
-        """
-        self._open_mission(**kw)
         try:
-            self._compile(kw["instruction"], first=True)
+            self._compile(instruction, first=True)
         except BaseException:
             self._close()
             raise
@@ -507,7 +500,7 @@ class FlightHarness:
         fid = str(snap.locked_detection_id)
         xy = (float(snap.confirmed_target_xy[0]), float(snap.confirmed_target_xy[1]))
         _fid, commit_path = record.read_commit(m.workdir)
-        node = m.graph.nodes.get(fid)
+        node = m.state.graph.nodes.get(fid)
         name = (node.name or node.class_name) if node else fid
         m.commit = (fid, str(name), xy, commit_path)
         self._say("commit", f"{fid} ({name}) at ({xy[0]:.1f}, {xy[1]:.1f}) via {commit_path}")

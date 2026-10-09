@@ -102,7 +102,7 @@ class StubEngine:
 
 def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
-    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))  # as _open_mission sets it
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))  # as start sets it
     graph = SimpleNamespace(nodes={"parking_3": SimpleNamespace(name="the lot", class_name="parking", provenance="prebaked")})
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
@@ -114,7 +114,7 @@ def _harness(tmp_path, monkeypatch, decisions):
         mission_id="m::1#0", map_name="roble_block_0", instruction="go", workdir=tmp_path,
         target_xy=(31.0, 41.0), assets=SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
                                                        cell_size_m=2.0, grid_shape=(50, 50)),
-        graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs: [], sahi_tiles_failed=0),
+        state=state, perception=SimpleNamespace(detect=lambda obs: [], sahi_tiles_failed=0),
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), ground_z=16.74, cruise_z=86.0,
         feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0)), TourViewpoint("stop_001", (30.0, 40.0), 86.0, 45.0)]),
     )
