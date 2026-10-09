@@ -37,8 +37,9 @@ and changes nothing: a start opens no mission, and a tasking, at_stop or
 end leaves the open mission as it was (an at_stop's stop stands).
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
-station converts lon/lat and height above launch at its side. A frame is a
-JPEG or PNG path the harness reads. stdout carries ONLY the protocol: the
+station converts lon/lat and height above launch at its side. ``frame`` is
+a JPEG or PNG path the harness reads; ``frame_b64`` is the same bytes
+inline. stdout carries ONLY the protocol: the
 process's own stdout is redirected to stderr for the life of the server,
 so a library that prints cannot corrupt the stream.
 """
