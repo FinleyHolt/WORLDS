@@ -37,7 +37,8 @@ class StubEngine:
         self.observations: list[list[dict]] = []
         self.workdir = workdir
         self.decisions = list(decisions)
-        self.state = SimpleNamespace(compile_seq=1, reasoner_alive_rids={0, 1}, judge_extension_count=0)
+        self.state = SimpleNamespace(compile_seq=1, reasoner_alive_rids={0, 1}, judge_extension_count=0,
+                                     last_intel_text="go")
         self.judge_max_extensions = 2
         self.locked = None
         self.xy = None
@@ -96,6 +97,7 @@ class StubEngine:
             {"stop_id": "stop_new", "pose": {"x": 70.0, "y": 80.0, "alt_m": 88.0, "heading_deg": 10.0},
              "observations": [{"target_fid": "parking_3"}]}]}))
         self.state.compile_seq += 1
+        self.state.last_intel_text = kw["instruction"]
 
 
 def _harness(tmp_path, monkeypatch, decisions):

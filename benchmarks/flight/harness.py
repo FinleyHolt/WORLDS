@@ -143,6 +143,8 @@ class _Mission:
     turns: int = 0
     #: The last compile turn landed or restored; each compile lands the next.
     last_turn: int = -1
+    #: The turn the tour's stops were read from.
+    tour_turn: int = 0
     #: Reasoners the transport lost in the last compile.
     reasoners_lost_to_transport: int = 0
     t_start: float = field(default_factory=time.monotonic)
@@ -272,7 +274,7 @@ class FlightHarness:
             summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
             # The tour is the restored turn's own.
             m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
-            m.last_turn = int(summary["turn"])
+            m.last_turn = m.tour_turn = int(summary["turn"])
         except BaseException:
             self._close()
             raise
@@ -293,7 +295,7 @@ class FlightHarness:
             heading = float(vp.heading_deg) if vp.heading_deg is not None else bearing_deg(prev, vp.xy)
             stops.append(Stop(stop_id=str(vp.fid), xy=(float(vp.xy[0]), float(vp.xy[1])), z=z, heading_deg=heading))
             prev = vp.xy
-        return Tour(turn=max(0, int(m.search_loop.state.compile_seq) - 1), stops=stops)
+        return Tour(turn=m.tour_turn, stops=stops)
 
     def tasking(self, text: str, pose: dict[str, float] | None = None) -> Tour | None:
         """The operator's revision, from wherever the vehicle is.
@@ -445,6 +447,9 @@ class FlightHarness:
         n_stops = 0
         if tour_path.is_file():
             n_stops = len(json.loads(tour_path.read_text()).get("stops") or [])
+        if sl.state.last_intel_text == text:
+            # The engine re-armed the Reasoners with ``text``; the mission flies under it.
+            m.instruction = text
         if n_stops == 0:
             # ``from_tour_json`` would fall back to an older turn; a first
             # turn with no stops is an empty tour, a later one keeps the
@@ -456,7 +461,7 @@ class FlightHarness:
             return
         m.feature_tour = FeatureTour.from_tour_json(m.workdir)
         m.feature_tour.cursor = 0
-        m.instruction = text
+        m.tour_turn = seq
         m.turns += 1
         stops = ", ".join(str(vp.fid) for vp in m.feature_tour.viewpoints)
         self._say("compile", f"turn {seq}: {n_stops} stops in {wall:.0f} s: {stops}")

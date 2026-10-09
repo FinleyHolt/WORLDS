@@ -160,18 +160,21 @@ def test_a_mission_whose_compiles_left_no_stop_ends_as_the_bench_pre_flight_abor
 
 class _ScriptedCompiler:
     """Lands each compile in ``compile/turn_<step_idx>/`` as the compiler
-    does, keeping a Reasoner (with one stop) only where ``keeps`` says."""
+    does, keeping a Reasoner only where ``keeps`` says, with ``stops`` stops
+    (one per kept turn unless given)."""
 
-    def __init__(self, keeps: list[bool]):
+    def __init__(self, keeps: list[bool], stops: list[int] | None = None):
         self.workdir = None
         self.keeps = list(keeps)
+        self.stops = list(stops) if stops is not None else [int(k) for k in keeps]
         self.turns: list[int] = []
 
     def compile(self, ci, **_kw):
         self.turns.append(int(ci.step_idx))
         keep = self.keeps.pop(0)
-        stops = [{"stop_id": "stop_000", "observations": [],
-                  "pose": {"x": 1.0, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}] if keep else []
+        stops = [{"stop_id": f"stop_{i:03d}", "observations": [],
+                  "pose": {"x": 1.0 + i, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}
+                 for i in range(self.stops.pop(0))]
         turn = self.workdir / "compile" / f"turn_{ci.step_idx:04d}"
         turn.mkdir(parents=True, exist_ok=True)
         (turn / "tour.json").write_text(json.dumps({"operator_text": ci.mission["instruction"], "stops": stops}))
@@ -212,4 +215,24 @@ def test_a_compile_after_a_resume_lands_the_turn_after_the_restored_one(tmp_path
     h.compiler.vllm_url, h.compiler.api_key, h.compiler.model, h.compiler.sensor_description = "u", "", "m", ""
     h.resume(src, instruction=INSTRUCTION, map_name="birmingham_block_1", start_xy=(10.0, 20.0))
     assert h.tasking("the SUV is by the gym").turn == 4 and h.compiler.turns == [4]
+    h.end("abort")
+
+
+def test_a_revision_that_keeps_a_reasoner_but_resolves_no_stop_is_flown_under_its_words(tmp_path, stub_block):
+    """The engine re-arms the Reasoners with such a revision, so the harness
+    adopts it too: stop packets and the Judge carry its words, re-sending it
+    is no new tasking, and the tour flown is still the turn its stops were
+    read from. A revision that keeps no Reasoner changes nothing."""
+    stub_block()
+    h = _bare_harness(tmp_path)
+    h.compiler = _ScriptedCompiler([True, True, False], stops=[2, 0, 0])
+    h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    tour = h.tasking("actually the red SUV")
+    assert (tour.turn, [s.stop_id for s in tour.stops]) == (0, ["stop_000", "stop_001"])
+    assert h.mission.instruction == "actually the red SUV"
+    assert h.tasking("actually the red SUV") is None
+    tour = h.tasking("the SUV is blue")
+    assert (tour.turn, len(tour.stops)) == (0, 2)
+    assert h.mission.instruction == "actually the red SUV"
+    assert h.compiler.turns == [0, 1, 2]
     h.end("abort")
