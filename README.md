@@ -173,14 +173,21 @@ sent on every Reasoner, Examiner, and Judge call;
 `SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
 
 The release carries a model card ([`worlds/llm/model_card.py`](worlds/llm/model_card.py))
-for each of two served ids, and discovery refuses any other: `inkling-small`
-(the paper's, below) and `qwen38-flash-next-nvfp4` (Qwen3.8-Flash-Next,
-tokenizer `RadixArk/Qwen3.8-Flash-Next-NVFP4`: top-p 0.95 and top-k 20 from
-its `generation_config.json`, reasoning effort `low`, `medium` or `xhigh`,
-thinking off by `enable_thinking: false`). Its template refuses the
-configs' 0.99, so its arms run with `SEARCH_SAMPLING_REASONING_EFFORT=xhigh`
-against SGLang 0.5.20 with `--served-model-name qwen38-flash-next-nvfp4`,
-`--reasoning-parser qwen3` and `--tool-call-parser qwen3_coder`.
+for each of three served ids, and discovery refuses any other:
+
+| Served id | Tokenizer | Sampling besides temperature | Reasoning effort, thinking on | Thinking off |
+| --- | --- | --- | --- | --- |
+| `inkling-small` (the paper's, below) | `thinkingmachines/Inkling-Small-NVFP4` | top-p 0.95, top-k 64 | a number in [0, 0.99] or a named rung | `reasoning_effort: "none"` |
+| `qwen38-flash-next-nvfp4` (Qwen3.8-Flash-Next) | `RadixArk/Qwen3.8-Flash-Next-NVFP4` | top-p 0.95, top-k 20 (its `generation_config.json`) | `low`, `medium` or `xhigh` | `enable_thinking: false`, no effort |
+| `gemma4-26b-a4b-nvfp4` (Gemma 4 26B-A4B) | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (its `generation_config.json`); presence penalty 1.0, which cuts its repetition loops on CityNav `train_seen` by about 70% | `high` (its template reads no effort) | `enable_thinking: false`, no effort |
+
+Neither template takes the configs' 0.99. Qwen3.8-Flash-Next's arms run
+with `SEARCH_SAMPLING_REASONING_EFFORT=xhigh` against SGLang 0.5.20 with
+`--served-model-name qwen38-flash-next-nvfp4`, `--reasoning-parser qwen3`
+and `--tool-call-parser qwen3_coder`. Gemma 4 26B-A4B's arms run with
+`SEARCH_SAMPLING_REASONING_EFFORT=high` against SGLang with
+`--served-model-name gemma4-26b-a4b-nvfp4`, `--reasoning-parser gemma4` and
+`--tool-call-parser gemma4`.
 
 The paper's runs used:
 

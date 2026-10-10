@@ -26,15 +26,19 @@ Open first:
   `<workdir>/flight/llm/transcript.jsonl`. `SEARCH_COMPILE_WORKDIR` names the
   workdir; no switch turns the recording off.
 - `model_card.py`: one card per served id, which every call samples under.
-  The release has two. `inkling-small` (Inkling-Small): tokenizer
-  `thinkingmachines/Inkling-Small-NVFP4`, top-p 0.95, top-k 64, an effort
-  the serve parses (a number in [0, 0.99] or a named rung), thinking off at
-  `reasoning_effort: "none"`. `qwen38-flash-next-nvfp4`
-  (Qwen3.8-Flash-Next): tokenizer `RadixArk/Qwen3.8-Flash-Next-NVFP4`, top-p
-  0.95, top-k 20 (its `generation_config.json`), effort `low`, `medium` or
-  `xhigh`, thinking off at `chat_template_kwargs.enable_thinking: false`
-  with no effort. A served id with no card is refused at discovery, and an
-  effort the card does not take is refused at discovery and on every call.
+  The release has three:
+
+  | Served id | Tokenizer | Envelope | Efforts, thinking on | Thinking off |
+  | --- | --- | --- | --- | --- |
+  | `inkling-small` | `thinkingmachines/Inkling-Small-NVFP4` | top-p 0.95, top-k 64 | any the serve parses (a number in [0, 0.99] or a named rung) | `reasoning_effort: "none"` |
+  | `qwen38-flash-next-nvfp4` | `RadixArk/Qwen3.8-Flash-Next-NVFP4` | top-p 0.95, top-k 20 (`generation_config.json`) | `low`, `medium`, `xhigh` | `chat_template_kwargs.enable_thinking: false`, no effort |
+  | `gemma4-26b-a4b-nvfp4` | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (`generation_config.json`), presence penalty 1.0 | `high` | `chat_template_kwargs.enable_thinking: false`, no effort |
+
+  Gemma 4's template reads `enable_thinking` and no effort, so its card
+  takes the one effort `high`; its presence penalty cuts the repetition
+  loops it falls into on CityNav `train_seen` by about 70%. A served id with
+  no card is refused at discovery, and an effort the card does not take is
+  refused at discovery and on every call.
 - `sampling.py`: the thinking-mode fields every call shares, flat at the top
   level of the request: temperature, the served card's envelope,
   `chat_template_kwargs.enable_thinking`, and `reasoning_effort`: the call's
@@ -60,15 +64,16 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
 
 - **Requests.** Every request carries `top_k`, `chat_template_kwargs`
   (`enable_thinking`) and `reasoning_effort`, as a string, at the top level
-  (`sampling.py`); a Qwen3.8-Flash-Next request with thinking off carries
-  no `reasoning_effort`. Reasoner and Examiner tool turns send `tools` with
+  (`sampling.py`); a Qwen3.8-Flash-Next or Gemma 4 request with thinking
+  off carries no `reasoning_effort`, and a Gemma 4 request carries
+  `presence_penalty`. Reasoner and Examiner tool turns send `tools` with
   `tool_choice: "auto"`; structured steps send a `response_format` JSON
   schema with `strict: true`.
 - **Replies.** Read from `message.content`, `message.tool_calls`,
   `message.reasoning` (or `reasoning_content`) and `usage`. A reply to a
   strict `json_schema` request must carry its reasoning: discovery sends one
   at the card's top effort (0.99 for Inkling, `xhigh` for
-  Qwen3.8-Flash-Next), whatever the arm's (the probe tests the serve), and refuses a serve
+  Qwen3.8-Flash-Next, `high` for Gemma 4), whatever the arm's (the probe tests the serve), and refuses a serve
   whose reply carries no reasoning (`reasoning_content`, or a think block
   leading the content) (its grammar applies from the
   first token, so the structured calls would not reason) or whose content,
