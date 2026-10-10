@@ -170,7 +170,19 @@ states what the endpoint must accept, and when to pin the model with
 `SEARCH_ENDPOINT_SPEC_OVERRIDE` or name its tokenizer with
 `SEARCH_COMPACT_TOKENIZER_NAME`. Every config names its reasoning effort,
 sent on every Reasoner, Examiner, and Judge call;
-`SEARCH_SAMPLING_REASONING_EFFORT` overrides it. The paper's runs used:
+`SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
+
+The release carries a model card ([`worlds/llm/model_card.py`](worlds/llm/model_card.py))
+for each of two served ids, and discovery refuses any other: `inkling-small`
+(the paper's, below) and `qwen38-flash-next-nvfp4` (Qwen3.8-Flash-Next,
+tokenizer `RadixArk/Qwen3.8-Flash-Next-NVFP4`: top-p 0.95 and top-k 20 from
+its `generation_config.json`, reasoning effort `low`, `medium` or `xhigh`,
+thinking off by `enable_thinking: false`). Its template refuses the
+configs' 0.99, so its arms run with `SEARCH_SAMPLING_REASONING_EFFORT=xhigh`
+against SGLang 0.5.20 with `--served-model-name qwen38-flash-next-nvfp4`,
+`--reasoning-parser qwen3` and `--tool-call-parser qwen3_coder`.
+
+The paper's runs used:
 
 | Setting | Value |
 | --- | --- |

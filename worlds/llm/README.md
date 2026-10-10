@@ -8,9 +8,10 @@ Open first:
   /v1/models` names the served model and its window (`max_model_len`), every
   SAM replica the segmenter posts to (`SAM_SERVER_URL`, else its default)
   must answer `GET /health` naming one model, the tokenizer must
-  load and render its chat template, and one strict `json_schema` request must come back with its
-  reasoning and the schema's object, with none at reasoning effort
-  `none`, and be accepted at the arm's own effort; anything amiss aborts the run naming the URL. Each GET is tried three times, and the probe rides the
+  load and render its chat template, the served id must have a card in
+  `model_card.py` that takes the arm's effort, and one strict `json_schema`
+  request must come back with its reasoning and the schema's object, with
+  none with thinking off, and be accepted at the arm's own effort; anything amiss aborts the run naming the URL. Each GET is tried three times, and the probe rides the
   transport's retries.
   `SEARCH_REASONER_URL` is one URL, with or without its `/v1` root (the spec
   stores it with, and every chat call posts under it): the serve balances its
@@ -24,15 +25,24 @@ Open first:
   flight log: every call appends its request and response to
   `<workdir>/flight/llm/transcript.jsonl`. `SEARCH_COMPILE_WORKDIR` names the
   workdir; no switch turns the recording off.
-- `model_card.py`: Inkling's tokenizer repo and sampling envelope. Every call
-  samples under that envelope, whatever alias the endpoint serves.
+- `model_card.py`: one card per served id, which every call samples under.
+  The release has two. `inkling-small` (Inkling-Small): tokenizer
+  `thinkingmachines/Inkling-Small-NVFP4`, top-p 0.95, top-k 64, an effort
+  the serve parses (a number in [0, 0.99] or a named rung), thinking off at
+  `reasoning_effort: "none"`. `qwen38-flash-next-nvfp4`
+  (Qwen3.8-Flash-Next): tokenizer `RadixArk/Qwen3.8-Flash-Next-NVFP4`, top-p
+  0.95, top-k 20 (its `generation_config.json`), effort `low`, `medium` or
+  `xhigh`, thinking off at `chat_template_kwargs.enable_thinking: false`
+  with no effort. A served id with no card is refused at discovery, and an
+  effort the card does not take is refused at discovery and on every call.
 - `sampling.py`: the thinking-mode fields every call shares, flat at the top
-  level of the request: temperature, the envelope in `model_card.py`,
+  level of the request: temperature, the served card's envelope,
   `chat_template_kwargs.enable_thinking`, and `reasoning_effort`: the call's
   own, else the arm's (`SEARCH_SAMPLING_REASONING_EFFORT`, which the run
-  config sets). A call with neither raises.
-- `tokenizer.py`: the served model's HF tokenizer: Inkling's repo for its
-  alias, else the served id, unless `SEARCH_COMPACT_TOKENIZER_NAME` names
+  config sets); at `none`, the card's thinking-off fields. A call with
+  neither raises.
+- `tokenizer.py`: the served model's HF tokenizer: its card's repo, else
+  the served id, unless `SEARCH_COMPACT_TOKENIZER_NAME` names
   one. Compaction sizes prompts with it, so discovery aborts when it cannot
   load or render its chat template, and a worker whose load fails refuses
   to start.
@@ -50,22 +60,23 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
 
 - **Requests.** Every request carries `top_k`, `chat_template_kwargs`
   (`enable_thinking`) and `reasoning_effort`, as a string, at the top level
-  (`sampling.py`). Reasoner and Examiner tool turns send `tools` with
+  (`sampling.py`); a Qwen3.8-Flash-Next request with thinking off carries
+  no `reasoning_effort`. Reasoner and Examiner tool turns send `tools` with
   `tool_choice: "auto"`; structured steps send a `response_format` JSON
   schema with `strict: true`.
 - **Replies.** Read from `message.content`, `message.tool_calls`,
   `message.reasoning` (or `reasoning_content`) and `usage`. A reply to a
   strict `json_schema` request must carry its reasoning: discovery sends one
-  at reasoning effort 0.99, whatever the arm's (the model does not think at
-  effort `none`, and the probe tests the serve), and refuses a serve
+  at the card's top effort (0.99 for Inkling, `xhigh` for
+  Qwen3.8-Flash-Next), whatever the arm's (the probe tests the serve), and refuses a serve
   whose reply carries no reasoning (`reasoning_content`, or a think block
   leading the content) (its grammar applies from the
   first token, so the structured calls would not reason) or whose content,
   past a leading think block, does not open with the schema's object. `usage.reasoning_tokens` cannot show this; SGLang counts
   every token up to the first end-of-message. Discovery then sends the same
-  request at `reasoning_effort: "none"` and refuses a serve whose answer still
-  reasons: it does not pass the request's effort to the model, and the effort
-  sweep and compaction set it per request. Last, at the arm's own effort when
+  request with the card's thinking-off fields and refuses a serve whose
+  answer still reasons: it does not pass the request's switch to the model,
+  and the effort sweep and compaction set it per request. Last, at the arm's own effort when
   it is neither, it refuses a serve that answers 4xx, which would refuse every
   call of the arm.
 - **Discovery.** `GET /v1/models` must list exactly one model with its
@@ -76,9 +87,8 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   window it does report must equal the pin. `LLM_MODEL`
   overrides the id requests are sent under.
 - **Tokenizer.** Discovery loads the served model's tokenizer from Hugging
-  Face to size prompts: `thinkingmachines/Inkling-Small-NVFP4` for the id
-  `inkling-small`, otherwise the served id itself. When that names no
-  loadable tokenizer (a local alias, an offline host), set
+  Face to size prompts: its card's repo. When that is not loadable (an
+  offline host), set
   `SEARCH_COMPACT_TOKENIZER_NAME` to the repo or local directory that
   carries it and its chat template. The run manifest names the tokenizer by
   the sha256 of the `tokenizer.json` and chat template it loaded, so where a

@@ -15,7 +15,8 @@ Open first:
   prompt sources.
 - `compactor.py`: compaction for a call whose prompt exceeds its call site's
   budget: one summary call over the middle of the transcript, with thinking
-  off (`reasoning_effort: "none"` and `enable_thinking: false`), assembled as
+  off (the served model's card's thinking-off fields, and `enable_thinking:
+  false`), assembled as
   `[head, summary, tail]`. When the summary comes back empty, a deterministic
   ladder compacts that transcript instead: fold repeated tool results, truncate
   older ones to their first rows, drop the oldest pairs whole. A call under
