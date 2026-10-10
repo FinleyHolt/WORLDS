@@ -179,7 +179,7 @@ for each of three served ids, and discovery refuses any other:
 | --- | --- | --- | --- | --- |
 | `inkling-small` (the paper's, below) | `thinkingmachines/Inkling-Small-NVFP4` | top-p 0.95, top-k 64 | a number in [0, 0.99] or a named rung | `reasoning_effort: "none"` |
 | `qwen38-flash-next-nvfp4` (Qwen3.8-Flash-Next) | `RadixArk/Qwen3.8-Flash-Next-NVFP4` | top-p 0.95, top-k 20 (its `generation_config.json`) | `low`, `medium` or `xhigh` | `enable_thinking: false`, no effort |
-| `gemma4-26b-a4b-nvfp4` (Gemma 4 26B-A4B) | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (its `generation_config.json`); presence penalty 1.0, which cuts its repetition loops on CityNav `train_seen` by about 70% | `high` (its template reads no effort) | `enable_thinking: false`, no effort |
+| `gemma4-26b-a4b-nvfp4` (Gemma 4 26B-A4B) | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (its `generation_config.json`); presence penalty 0.5, the best success rate of a sweep over 0.25-1.5 on CityNav `train_seen`, which about halves its repetition loops | `high` (its template reads no effort) | `enable_thinking: false`, no effort |
 
 Neither template takes the configs' 0.99. Qwen3.8-Flash-Next's arms run
 with `SEARCH_SAMPLING_REASONING_EFFORT=xhigh` against SGLang 0.5.20 with

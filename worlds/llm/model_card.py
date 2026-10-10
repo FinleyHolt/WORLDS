@@ -58,18 +58,18 @@ QWEN38_FLASH_NEXT = ModelCard(
 
 # Gemma 4 26B-A4B at NVFP4 (nvidia/Gemma-4-26B-A4B-NVFP4). top_p 0.95 and
 # top_k 64 are the publisher's generation_config.json (temperature 1.0, no
-# other term; temperature is the caller's). presence_penalty 1.0 is fixed on
-# CityNav train_seen episodes 1-1,000 at the card's harness parts: without a
-# penalty a turn falls into a repetition loop (one intention line cycled
-# hundreds of times to the output cap) 0.296 times an episode, at 1.0 0.089
-# times, about 70% fewer, every one left still a loop. Its
+# other term; temperature is the caller's). presence_penalty 0.5 is the best
+# success rate of a sweep over 0.25-1.5 on CityNav train_seen episodes
+# 1-1,000: without a penalty a turn falls into a repetition loop (one
+# intention line cycled hundreds of times to the output cap) 0.296 times an
+# episode, at 0.5 0.159 times, about half. Its
 # chat_template.jinja reads enable_thinking alone (a <|think|> token in the
 # system turn) and no effort, so the card takes one thinking-on effort, high,
 # an SGLang tier the template ignores; thinking off is enable_thinking false
 # (an empty thought channel) with no effort.
 GEMMA4_26B_A4B = ModelCard(
     tokenizer="nvidia/Gemma-4-26B-A4B-NVFP4",
-    envelope={"top_p": 0.95, "top_k": 64, "presence_penalty": 1.0},
+    envelope={"top_p": 0.95, "top_k": 64, "presence_penalty": 0.5},
     efforts=("high",),
     probe_effort="high",
     thinking_off={"chat_template_kwargs": {"enable_thinking": False}},

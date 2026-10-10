@@ -154,24 +154,24 @@ def _gemma_served(monkeypatch, served_spec) -> None:
 
 def test_gemma_thinking_calls_sample_under_its_card(_gemma_served, monkeypatch) -> None:
     # generation_config.json of nvidia/Gemma-4-26B-A4B-NVFP4: top_p 0.95,
-    # top_k 64; presence_penalty 1.0 off the train_seen loop measurement.
+    # top_k 64; presence_penalty 0.5 off the train_seen penalty sweep.
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "high")
     on = thinking_sampling_kwargs(temperature=1.0)
     assert on == {
         "temperature": 1.0,
         "top_p": 0.95,
         "top_k": 64,
-        "presence_penalty": 1.0,
+        "presence_penalty": 0.5,
         "chat_template_kwargs": {"enable_thinking": True},
         "reasoning_effort": "high",
     }
-    assert json.dumps(on["presence_penalty"]) == "1.0"
+    assert json.dumps(on["presence_penalty"]) == "0.5"
 
 
 def test_gemma_thinking_off_is_its_template_switch_alone(_gemma_served) -> None:
     # Its template reads enable_thinking and no effort.
     off = thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")
-    assert off == {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "presence_penalty": 1.0,
+    assert off == {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "presence_penalty": 0.5,
                    "chat_template_kwargs": {"enable_thinking": False}}
     off["chat_template_kwargs"]["enable_thinking"] = True  # a caller's edit stays its own
     assert GEMMA4_26B_A4B.thinking_off == {"chat_template_kwargs": {"enable_thinking": False}}

@@ -119,4 +119,4 @@ def test_gemma_summaries_turn_thinking_off_by_its_template_switch(monkeypatch, s
     )
     assert seen["chat_template_kwargs"] == {"enable_thinking": False}
     assert "reasoning_effort" not in seen
-    assert (seen["temperature"], seen["top_p"], seen["top_k"], seen["presence_penalty"]) == (1.0, 0.95, 64, 1.0)
+    assert (seen["temperature"], seen["top_p"], seen["top_k"], seen["presence_penalty"]) == (1.0, 0.95, 64, 0.5)

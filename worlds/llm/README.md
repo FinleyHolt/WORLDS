@@ -32,11 +32,12 @@ Open first:
   | --- | --- | --- | --- | --- |
   | `inkling-small` | `thinkingmachines/Inkling-Small-NVFP4` | top-p 0.95, top-k 64 | any the serve parses (a number in [0, 0.99] or a named rung) | `reasoning_effort: "none"` |
   | `qwen38-flash-next-nvfp4` | `RadixArk/Qwen3.8-Flash-Next-NVFP4` | top-p 0.95, top-k 20 (`generation_config.json`) | `low`, `medium`, `xhigh` | `chat_template_kwargs.enable_thinking: false`, no effort |
-  | `gemma4-26b-a4b-nvfp4` | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (`generation_config.json`), presence penalty 1.0 | `high` | `chat_template_kwargs.enable_thinking: false`, no effort |
+  | `gemma4-26b-a4b-nvfp4` | `nvidia/Gemma-4-26B-A4B-NVFP4` | top-p 0.95, top-k 64 (`generation_config.json`), presence penalty 0.5 | `high` | `chat_template_kwargs.enable_thinking: false`, no effort |
 
   Gemma 4's template reads `enable_thinking` and no effort, so its card
-  takes the one effort `high`; its presence penalty cuts the repetition
-  loops it falls into on CityNav `train_seen` by about 70%. A served id with
+  takes the one effort `high`; its presence penalty, the best success rate
+  of a sweep over 0.25-1.5 on CityNav `train_seen`, about halves the
+  repetition loops it falls into there. A served id with
   no card is refused at discovery, and an effort the card does not take is
   refused at discovery and on every call.
 - `sampling.py`: the thinking-mode fields every call shares, flat at the top

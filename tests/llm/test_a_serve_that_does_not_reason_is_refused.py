@@ -326,10 +326,10 @@ def test_a_gemma_serve_reasons_at_high_and_not_with_thinking_off(gemma_serve):
     on, off = gemma_serve.bodies("probe")
     assert on["reasoning_effort"] == "high"
     assert on["chat_template_kwargs"] == {"enable_thinking": True}
-    assert (on["top_p"], on["top_k"], on["presence_penalty"]) == (0.95, 64, 1.0)
+    assert (on["top_p"], on["top_k"], on["presence_penalty"]) == (0.95, 64, 0.5)
     assert off["chat_template_kwargs"] == {"enable_thinking": False}
     assert "reasoning_effort" not in off
-    assert off["presence_penalty"] == 1.0
+    assert off["presence_penalty"] == 0.5
 
 
 @pytest.mark.parametrize("arm_effort", ["0.99", "low", "medium", "xhigh", "max"])
