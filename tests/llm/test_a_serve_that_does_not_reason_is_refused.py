@@ -295,3 +295,55 @@ def test_a_qwen_serve_that_thinks_with_thinking_off_is_refused(qwen_serve):
     with pytest.raises(EndpointDiscoveryError, match="ignores the per-request chat_template_kwargs"):
         endpoint_spec.discover_and_install()
     assert not endpoint_spec.spec_installed()
+
+
+GEMMA = "gemma4-26b-a4b-nvfp4"
+
+
+def _gemma_template(body: dict):
+    """Gemma 4's chat template behind a gemma4 reasoning parser: it reads
+    enable_thinking alone (a think token in the system turn, else an empty
+    thought channel) and no effort."""
+    if body["chat_template_kwargs"].get("enable_thinking") is False:
+        return {"role": "assistant", "content": '{"answer": 30}', "reasoning_content": ""}
+    return answer({"answer": 30})
+
+
+@pytest.fixture
+def gemma_serve(serve, monkeypatch):
+    """The scripted serve, serving Gemma 4 26B-A4B under its id."""
+    import tests.wire
+
+    monkeypatch.setattr(tests.wire, "MODEL_ID", GEMMA)
+    serve.script["probe"] = _gemma_template
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "high")
+    return serve
+
+
+def test_a_gemma_serve_reasons_at_high_and_not_with_thinking_off(gemma_serve):
+    spec = endpoint_spec.discover_and_install()
+    assert spec.model_id == GEMMA
+    on, off = gemma_serve.bodies("probe")
+    assert on["reasoning_effort"] == "high"
+    assert on["chat_template_kwargs"] == {"enable_thinking": True}
+    assert (on["top_p"], on["top_k"], on["presence_penalty"]) == (0.95, 64, 1.0)
+    assert off["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in off
+    assert off["presence_penalty"] == 1.0
+
+
+@pytest.mark.parametrize("arm_effort", ["0.99", "low", "medium", "xhigh", "max"])
+def test_an_effort_gemma_does_not_take_is_refused_before_any_probe(gemma_serve, monkeypatch, arm_effort):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
+    with pytest.raises(EndpointDiscoveryError, match=f"reasoning_effort={arm_effort} ") as refused:
+        endpoint_spec.discover_and_install()
+    assert "takes high, or none" in str(refused.value) and GEMMA in str(refused.value)
+    assert gemma_serve.bodies("probe") == []
+    assert not endpoint_spec.spec_installed()
+
+
+def test_a_gemma_serve_that_thinks_with_thinking_off_is_refused(gemma_serve):
+    gemma_serve.script["probe"] = lambda body: answer({"answer": 30})
+    with pytest.raises(EndpointDiscoveryError, match="ignores the per-request chat_template_kwargs"):
+        endpoint_spec.discover_and_install()
+    assert not endpoint_spec.spec_installed()

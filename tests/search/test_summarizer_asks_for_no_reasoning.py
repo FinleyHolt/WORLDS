@@ -96,3 +96,27 @@ def test_the_summary_prompt_fits_the_served_window(monkeypatch):
         transport_subagent_id=None, cancel_event=None,
     )
     assert windows == [32768]
+
+
+def test_gemma_summaries_turn_thinking_off_by_its_template_switch(monkeypatch, served_spec):
+    """Gemma 4's template reads enable_thinking and no effort, so its summary
+    sends the switch alone, under its own card's envelope."""
+    monkeypatch.setattr(endpoint_spec, "_SPEC",
+                        dataclasses.replace(served_spec, model_id="gemma4-26b-a4b-nvfp4"))
+    seen: dict = {}
+
+    def _fake_raw(url, key, **kwargs):
+        seen.update(kwargs)
+        return _Resp("a summary")
+
+    monkeypatch.setattr(C, "chat_completions_raw", _fake_raw)
+    monkeypatch.setattr(C, "estimate_input_tokens", lambda messages, *, model, tools=None: 10)
+    monkeypatch.setattr(C, "served_window", lambda: 262_144)
+    C._call_summarizer(
+        middle=[{"role": "user", "content": "x"}], model="gemma4-26b-a4b-nvfp4",
+        vllm_url="http://x/v1", api_key="EMPTY", timeout=60.0,
+        transport_subagent_id=None, cancel_event=None,
+    )
+    assert seen["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in seen
+    assert (seen["temperature"], seen["top_p"], seen["top_k"], seen["presence_penalty"]) == (1.0, 0.95, 64, 1.0)

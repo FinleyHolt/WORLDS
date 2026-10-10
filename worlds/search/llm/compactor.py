@@ -27,8 +27,8 @@ stub is deterministic bytes.
 
 The summary call turns thinking off with the served model's card's
 thinking-off fields (effort ``none``: ``reasoning_effort="none"`` for
-Inkling, ``enable_thinking=False`` for Qwen3.8-Flash-Next) and
-``chat_template_kwargs.enable_thinking=False`` besides. With
+Inkling, ``enable_thinking=False`` for Qwen3.8-Flash-Next and Gemma 4
+26B-A4B) and ``chat_template_kwargs.enable_thinking=False`` besides. With
 ``enable_thinking`` alone, one Inkling-Small summary in three spent
 ``max_tokens`` thinking and returned empty content.
 

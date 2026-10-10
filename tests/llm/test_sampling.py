@@ -6,7 +6,7 @@ import json
 import pytest
 
 from worlds.llm import endpoint_spec
-from worlds.llm.model_card import QWEN38_FLASH_NEXT
+from worlds.llm.model_card import GEMMA4_26B_A4B, QWEN38_FLASH_NEXT
 from worlds.llm.sampling import thinking_sampling_kwargs
 
 # Every call samples under the served model's card: Inkling's, unless a test
@@ -140,6 +140,47 @@ def test_qwen_thinking_off_is_its_template_switch_alone(_qwen_served) -> None:
 def test_an_effort_qwen_does_not_take_is_refused(_qwen_served, monkeypatch, effort) -> None:
     # Its template raises on any effort but xhigh, medium and low, so an
     # Inkling rung is refused here rather than sent.
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", effort)
+    with pytest.raises(ValueError, match=f"reasoning_effort={effort} is not one"):
+        thinking_sampling_kwargs(temperature=1.0)
+
+
+@pytest.fixture
+def _gemma_served(monkeypatch, served_spec) -> None:
+    """A spec whose served model is Gemma 4 26B-A4B (NVFP4)."""
+    monkeypatch.setattr(endpoint_spec, "_SPEC",
+                        dataclasses.replace(served_spec, model_id="gemma4-26b-a4b-nvfp4"))
+
+
+def test_gemma_thinking_calls_sample_under_its_card(_gemma_served, monkeypatch) -> None:
+    # generation_config.json of nvidia/Gemma-4-26B-A4B-NVFP4: top_p 0.95,
+    # top_k 64; presence_penalty 1.0 off the train_seen loop measurement.
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "high")
+    on = thinking_sampling_kwargs(temperature=1.0)
+    assert on == {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 64,
+        "presence_penalty": 1.0,
+        "chat_template_kwargs": {"enable_thinking": True},
+        "reasoning_effort": "high",
+    }
+    assert json.dumps(on["presence_penalty"]) == "1.0"
+
+
+def test_gemma_thinking_off_is_its_template_switch_alone(_gemma_served) -> None:
+    # Its template reads enable_thinking and no effort.
+    off = thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")
+    assert off == {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "presence_penalty": 1.0,
+                   "chat_template_kwargs": {"enable_thinking": False}}
+    off["chat_template_kwargs"]["enable_thinking"] = True  # a caller's edit stays its own
+    assert GEMMA4_26B_A4B.thinking_off == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+@pytest.mark.parametrize("effort", ["0.99", "0.5", "low", "medium", "xhigh", "max", "minimal"])
+def test_an_effort_gemma_does_not_take_is_refused(_gemma_served, monkeypatch, effort) -> None:
+    # Its template has no graded effort, so the card takes one thinking-on
+    # value and refuses every other rather than send it.
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", effort)
     with pytest.raises(ValueError, match=f"reasoning_effort={effort} is not one"):
         thinking_sampling_kwargs(temperature=1.0)

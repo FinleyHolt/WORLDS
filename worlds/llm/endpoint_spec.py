@@ -326,7 +326,8 @@ def probe_reasoning(base_url: str, model_id: str, card: ModelCard) -> None:
     per-request thinking switch, or that refuses the arm's effort, and an
     arm effort the served model's ``card`` does not take.
 
-    1. At the card's probe effort (Inkling 0.99, Qwen3.8-Flash-Next xhigh)
+    1. At the card's probe effort (Inkling 0.99, Qwen3.8-Flash-Next
+       xhigh, Gemma 4 26B-A4B high)
        the reply must carry reasoning (:func:`_reasoning`) and content
        opening with the schema's object (an integer ``answer``). A serve
        whose grammar applies from the first token (no reasoning parser such
@@ -358,7 +359,8 @@ def probe_reasoning(base_url: str, model_id: str, card: ModelCard) -> None:
             f"grammar from the first token, so Interpret, Ask, the Examiner's "
             f"verdict and the Judge would answer without reasoning. Serve with "
             f"a reasoning parser that lets the model think first (SGLang: "
-            f"--reasoning-parser inkling for Inkling, qwen3 for Qwen3.8-Flash-Next)"
+            f"--reasoning-parser inkling for Inkling, qwen3 for Qwen3.8-Flash-Next, "
+            f"gemma4 for Gemma 4 26B-A4B)"
         )
     content = str(message.get("content") or "")
     try:

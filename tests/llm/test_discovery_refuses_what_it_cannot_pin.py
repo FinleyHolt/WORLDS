@@ -99,6 +99,7 @@ def test_a_served_model_with_no_card_is_refused_naming_the_cards(serve):
         endpoint_spec.discover(serve(_models(("qwen3-8b", 262_144))))
     assert "inkling-small" in str(refused.value)
     assert "qwen38-flash-next-nvfp4" in str(refused.value)
+    assert "gemma4-26b-a4b-nvfp4" in str(refused.value)
 
 
 def test_a_pin_names_one_of_several_served_models(serve):
