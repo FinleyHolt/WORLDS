@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
 
+from worlds.llm import endpoint_spec
+from worlds.llm.model_card import QWEN38_FLASH_NEXT
 from worlds.llm.sampling import thinking_sampling_kwargs
+
+# Every call samples under the served model's card: Inkling's, unless a test
+# installs another.
+pytestmark = pytest.mark.usefixtures("served_spec")
 
 
 @pytest.fixture(autouse=True)
@@ -85,3 +92,54 @@ def test_an_unset_reasoning_effort_refuses_the_call(monkeypatch) -> None:
         thinking_sampling_kwargs(temperature=1.0)
     # A call's own rung needs no arm effort: the reshape call sends "none".
     assert thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")["reasoning_effort"] == "none"
+
+
+def test_inklings_fields_keep_their_order() -> None:
+    # The JSON body follows the dict's order, so the order is part of the
+    # served bytes the Inkling card must leave unmoved.
+    on = thinking_sampling_kwargs(temperature=1.0, reasoning_effort="0.99")
+    off = thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")
+    order = ["temperature", "top_p", "top_k", "chat_template_kwargs", "reasoning_effort"]
+    assert list(on) == order and list(off) == order
+    assert off["chat_template_kwargs"] == {"enable_thinking": True}
+    assert off["reasoning_effort"] == "none"
+
+
+@pytest.fixture
+def _qwen_served(monkeypatch, served_spec) -> None:
+    """A spec whose served model is Qwen3.8-Flash-Next."""
+    monkeypatch.setattr(endpoint_spec, "_SPEC",
+                        dataclasses.replace(served_spec, model_id="qwen38-flash-next-nvfp4"))
+
+
+@pytest.mark.parametrize("effort", ["xhigh", "medium", "low"])
+def test_qwen_thinking_calls_sample_under_its_published_envelope(_qwen_served, monkeypatch, effort) -> None:
+    # generation_config.json of RadixArk/Qwen3.8-Flash-Next-NVFP4: top_p
+    # 0.95, top_k 20, and no other term.
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", effort)
+    assert thinking_sampling_kwargs(temperature=1.0) == {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "chat_template_kwargs": {"enable_thinking": True},
+        "reasoning_effort": effort,
+    }
+
+
+def test_qwen_thinking_off_is_its_template_switch_alone(_qwen_served) -> None:
+    # Its template raises on effort none with thinking on, and reads no
+    # effort with thinking off.
+    off = thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")
+    assert off == {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
+                   "chat_template_kwargs": {"enable_thinking": False}}
+    off["chat_template_kwargs"]["enable_thinking"] = True  # a caller's edit stays its own
+    assert QWEN38_FLASH_NEXT.thinking_off == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+@pytest.mark.parametrize("effort", ["0.99", "0.5", "high", "max", "minimal"])
+def test_an_effort_qwen_does_not_take_is_refused(_qwen_served, monkeypatch, effort) -> None:
+    # Its template raises on any effort but xhigh, medium and low, so an
+    # Inkling rung is refused here rather than sent.
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", effort)
+    with pytest.raises(ValueError, match=f"reasoning_effort={effort} is not one"):
+        thinking_sampling_kwargs(temperature=1.0)

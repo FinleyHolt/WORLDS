@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
+from worlds.llm.model_card import CARDS
 
 # transformers prints a "PyTorch was not found" advisory on import; only its
 # tokenizers are used, so every process (and every worker it spawns) skips it.
@@ -26,14 +26,13 @@ _LOAD_LOCK = threading.Lock()
 
 
 def _hf_tokenizer_name(model: str) -> str:
-    """Resolve the HF tokenizer repo: env override > Inkling's repo for its
-    served alias > ``model`` itself."""
+    """Resolve the HF tokenizer repo: env override > the served id's card
+    (``model_card``) > ``model`` itself."""
     env = os.environ.get("SEARCH_COMPACT_TOKENIZER_NAME", "").strip()
     if env:
         return env
-    if model.lower() == INKLING_ALIAS:
-        return INKLING_TOKENIZER
-    return model
+    card = CARDS.get(model.lower())
+    return card.tokenizer if card else model
 
 
 def load_tokenizer(model: str):

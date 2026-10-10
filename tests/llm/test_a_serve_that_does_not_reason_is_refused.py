@@ -236,3 +236,62 @@ def test_a_bad_reasoner_timeout_reads_as_itself(serve, monkeypatch, raw):
     message = str(refused.value)
     assert f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds" in message
     assert "non-JSON" not in message and serve.roles() == []
+
+
+QWEN = "qwen38-flash-next-nvfp4"
+
+
+def _qwen_template(body: dict):
+    """Qwen3.8-Flash-Next's chat template behind a qwen3 reasoning parser:
+    with thinking on it raises (a 400) on an effort but xhigh (its
+    default), medium and low; with thinking off it does not think."""
+    if body["chat_template_kwargs"].get("enable_thinking") is False:
+        return {"role": "assistant", "content": '{"answer": 30}', "reasoning_content": ""}
+    if body.get("reasoning_effort", "xhigh") not in ("xhigh", "medium", "low"):
+        return 400
+    return answer({"answer": 30})
+
+
+@pytest.fixture
+def qwen_serve(serve, monkeypatch):
+    """The scripted serve, serving Qwen3.8-Flash-Next under its id."""
+    import tests.wire
+
+    monkeypatch.setattr(tests.wire, "MODEL_ID", QWEN)
+    serve.script["probe"] = _qwen_template
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "xhigh")
+    return serve
+
+
+def test_a_qwen_serve_reasons_at_xhigh_and_not_with_thinking_off(qwen_serve):
+    spec = endpoint_spec.discover_and_install()
+    assert spec.model_id == QWEN
+    on, off = qwen_serve.bodies("probe")
+    assert on["reasoning_effort"] == "xhigh"
+    assert on["chat_template_kwargs"] == {"enable_thinking": True}
+    assert (on["top_p"], on["top_k"]) == (0.95, 20)
+    assert off["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in off
+
+
+def test_a_qwen_arms_own_effort_is_sent_once_more(qwen_serve, monkeypatch):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "medium")
+    endpoint_spec.discover_and_install()
+    assert [p.get("reasoning_effort") for p in qwen_serve.bodies("probe")] == ["xhigh", None, "medium"]
+
+
+@pytest.mark.parametrize("arm_effort", ["0.99", "high", "max"])
+def test_an_effort_qwen_does_not_take_is_refused_before_any_probe(qwen_serve, monkeypatch, arm_effort):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
+    with pytest.raises(EndpointDiscoveryError, match=f"reasoning_effort={arm_effort} ") as refused:
+        endpoint_spec.discover_and_install()
+    assert "low|medium|xhigh" in str(refused.value) and QWEN in str(refused.value)
+    assert qwen_serve.bodies("probe") == []
+    assert not endpoint_spec.spec_installed()
+
+
+def test_a_qwen_serve_that_thinks_with_thinking_off_is_refused(qwen_serve):
+    qwen_serve.script["probe"] = lambda body: answer({"answer": 30})
+    with pytest.raises(EndpointDiscoveryError, match="ignores the per-request chat_template_kwargs"):
+        endpoint_spec.discover_and_install()
+    assert not endpoint_spec.spec_installed()

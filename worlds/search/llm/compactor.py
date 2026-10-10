@@ -25,11 +25,12 @@ Steps 1-2 rewrite content in place, so only step 3 can touch the tool
 protocol, and it drops through :func:`_trim_tail_to_closed_boundary`. Every
 stub is deterministic bytes.
 
-The summary call turns thinking off two ways, since a serve reads only its
-own template's switch: ``reasoning_effort="none"`` (Inkling's template) and
-``chat_template_kwargs.enable_thinking=False``. With ``enable_thinking``
-alone, one Inkling-Small summary in three spent ``max_tokens`` thinking and
-returned empty content.
+The summary call turns thinking off with the served model's card's
+thinking-off fields (effort ``none``: ``reasoning_effort="none"`` for
+Inkling, ``enable_thinking=False`` for Qwen3.8-Flash-Next) and
+``chat_template_kwargs.enable_thinking=False`` besides. With
+``enable_thinking`` alone, one Inkling-Small summary in three spent
+``max_tokens`` thinking and returned empty content.
 
 ``SEARCH_COMPACT_REASONER_BUDGET`` / ``SEARCH_COMPACT_EXAMINER_BUDGET`` set
 the budgets; ``SEARCH_COMPACT_TOKENIZER_NAME`` overrides the tokenizer

@@ -15,12 +15,17 @@ from types import SimpleNamespace
 
 import json
 
+import pytest
+
 from worlds.llm.http import _response_namespace
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning import chat_agent, ground
 from worlds.search.reasoning import examiner_agent as ex
 from worlds.sws.graph.model import ObjectGraph
+
+# Every call samples under the served model's card (``worlds.llm.sampling``).
+pytestmark = pytest.mark.usefixtures("served_spec")
 
 QUESTION = "is the roof red?"
 

@@ -334,7 +334,7 @@ def test_head_and_live_tail_over_budget_raises():
         _compact(msgs, target=200, tail_count=6)
 
 
-def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch):
+def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch, served_spec):
     """A serve that answers the summarizer with nothing must not break the
     reasoner holding the transcript: the deterministic ladder compacts it
     instead. Vacuity floor: the same transcript and budget under a summarizer

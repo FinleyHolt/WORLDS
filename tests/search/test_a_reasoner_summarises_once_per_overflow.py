@@ -22,6 +22,10 @@ from worlds.search.llm import compactor
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS
 from worlds.search.reasoning.reasoner_agent import Reasoner
 
+# Every call samples under the served model's card (``worlds.llm.sampling``).
+pytestmark = pytest.mark.usefixtures("served_spec")
+
+
 BUDGET = 4_000
 
 

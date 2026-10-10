@@ -11,8 +11,15 @@ serve was measured at.
 
 from __future__ import annotations
 
+import dataclasses
 
+import pytest
+
+from worlds.llm import endpoint_spec
 from worlds.search.llm import compactor as C
+
+# The call samples under the served model's card (``worlds.llm.sampling``).
+pytestmark = pytest.mark.usefixtures("served_spec")
 
 
 class _Resp:
@@ -45,6 +52,31 @@ def test_the_summarizer_call_turns_thinking_off_for_both_families(monkeypatch):
     # term, the card's top_k.
     assert (seen["temperature"], seen["top_p"], seen["top_k"]) == (1.0, 0.95, 64)
     assert "presence_penalty" not in seen
+
+
+def test_qwen_summaries_turn_thinking_off_by_its_template_switch(monkeypatch, served_spec):
+    """Qwen3.8-Flash-Next's template reads no effort with thinking off and
+    raises on ``none`` with it on, so its summary sends the switch alone,
+    under its own card's envelope."""
+    monkeypatch.setattr(endpoint_spec, "_SPEC",
+                        dataclasses.replace(served_spec, model_id="qwen38-flash-next-nvfp4"))
+    seen: dict = {}
+
+    def _fake_raw(url, key, **kwargs):
+        seen.update(kwargs)
+        return _Resp("a summary")
+
+    monkeypatch.setattr(C, "chat_completions_raw", _fake_raw)
+    monkeypatch.setattr(C, "estimate_input_tokens", lambda messages, *, model, tools=None: 10)
+    monkeypatch.setattr(C, "served_window", lambda: 262_144)
+    C._call_summarizer(
+        middle=[{"role": "user", "content": "x"}], model="qwen38-flash-next-nvfp4",
+        vllm_url="http://x/v1", api_key="EMPTY", timeout=60.0,
+        transport_subagent_id=None, cancel_event=None,
+    )
+    assert seen["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in seen
+    assert (seen["temperature"], seen["top_p"], seen["top_k"]) == (1.0, 0.95, 20)
 
 
 def test_the_summary_prompt_fits_the_served_window(monkeypatch):

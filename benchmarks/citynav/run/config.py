@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from benchmarks.citynav.paths import REPO_ROOT
+from worlds.llm.model_card import CARDS
 
 
 @dataclass
@@ -147,8 +148,12 @@ def _switch(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true")
 
 
-#: The named rungs of Inkling's ``reasoning_effort`` (``model_card``).
-_EFFORT_RUNGS = ("none", "minimal", "low", "medium", "high", "max")
+#: The named rungs of Inkling's ``reasoning_effort`` and of every card that
+#: names its own; discovery refuses one the served model's card does not
+#: take (``model_card``).
+_EFFORT_RUNGS = tuple(dict.fromkeys((
+    "none", "minimal", "low", "medium", "high", "max",
+    *(rung for card in CARDS.values() for rung in card.efforts or ()))))
 
 
 def _effort(raw: str) -> str:

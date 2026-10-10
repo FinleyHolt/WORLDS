@@ -8,10 +8,10 @@ and its ``--check``, the flight harness) before the first episode:
 - every SAM replica the segmenter posts to (``SAM_SERVER_URL``, a
   comma-list, else its default) answers ``GET /health`` as a SAM service,
   all naming one model;
-- the served model's tokenizer loads, since compaction sizes prompts with it;
+- the served model has a card (``model_card``), and its tokenizer loads,
+  since compaction sizes prompts with it;
 - one strict ``json_schema`` request comes back with its reasoning and the
-  schema's object, and with none at reasoning effort ``none``
-  (:func:`probe_reasoning`).
+  schema's object, and with none with thinking off (:func:`probe_reasoning`).
 
 Anything amiss raises :class:`EndpointDiscoveryError` naming the URL and what
 was seen. The :class:`EndpointSpec` is installed once per process
@@ -32,6 +32,8 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+
+from worlds.llm.model_card import ModelCard, card_for
 
 log = logging.getLogger(__name__)
 
@@ -237,6 +239,7 @@ def discover(
     if not url:
         raise EndpointDiscoveryError("no reasoning endpoint to probe: SEARCH_REASONER_URL is empty")
     model_id, max_model_len = _served_model(url, override)
+    _card(model_id)
     sam_model_id = _sam_model(sam_url) if sam_url.strip() else ""
     tokenizer_name, tokenizer_sha256 = _require_tokenizer(model_id)
     found = EndpointSpec(
@@ -249,6 +252,14 @@ def discover(
             f"served window max_model_len={max_model_len} leaves input_budget="
             f"{found.input_budget}, below the {_MIN_INPUT_BUDGET}-token Reasoner minimum")
     return found
+
+
+def _card(model_id: str) -> ModelCard:
+    """The served model's card, or :class:`EndpointDiscoveryError`."""
+    try:
+        return card_for(model_id)
+    except ValueError as exc:
+        raise EndpointDiscoveryError(str(exc)) from exc
 
 
 #: A question answered after a short thought, under a strict schema like the
@@ -266,12 +277,7 @@ _REASONING_PROBE = {
 }
 
 
-#: Fixed whatever the arm's effort: the probe tests the serve's parser, and
-#: Inkling-Small does not think at effort none.
-_PROBE_REASONING_EFFORT = "0.99"
-
-
-def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
+def _probe_message(base_url: str, model_id: str, card: ModelCard, effort: str) -> dict:
     """The assistant message answering :data:`_REASONING_PROBE` at ``effort``,
     sent as the run's structured calls are (transport retries, Reasoner timeout)."""
     import httpx
@@ -281,7 +287,7 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
 
     url = f"{base_url}/chat/completions"
     body = {"model": model_id, **_REASONING_PROBE,
-            **thinking_sampling_kwargs(temperature=1.0, reasoning_effort=effort)}
+            **thinking_sampling_kwargs(temperature=1.0, reasoning_effort=effort, card=card)}
     try:
         timeout = reasoner_timeout_s()
     except ValueError as exc:
@@ -314,35 +320,45 @@ def _reasoning(message: dict) -> str:
     return field or leading_think(str(message.get("content") or ""))
 
 
-def probe_reasoning(base_url: str, model_id: str) -> None:
+def probe_reasoning(base_url: str, model_id: str, card: ModelCard) -> None:
     """Refuse a serve whose strict ``json_schema`` answer carries no
     reasoning or no object the schema holds, that ignores the
-    per-request reasoning effort, or that refuses the arm's.
+    per-request thinking switch, or that refuses the arm's effort, and an
+    arm effort the served model's ``card`` does not take.
 
-    1. At effort 0.99 the reply must carry reasoning (:func:`_reasoning`)
-       and content opening with the schema's object (an integer ``answer``).
-       A serve whose grammar applies from the first token (no reasoning
-       parser such as SGLang 0.5.18's ``--reasoning-parser inkling``) returns
-       none. ``usage.reasoning_tokens`` cannot tell the two apart.
-    2. At effort ``none`` the reply must carry no reasoning, else the serve
-       ignores the per-request effort.
+    1. At the card's probe effort (Inkling 0.99, Qwen3.8-Flash-Next xhigh)
+       the reply must carry reasoning (:func:`_reasoning`) and content
+       opening with the schema's object (an integer ``answer``). A serve
+       whose grammar applies from the first token (no reasoning parser such
+       as SGLang 0.5.18's ``--reasoning-parser inkling``) returns none.
+       ``usage.reasoning_tokens`` cannot tell the two apart.
+    2. At effort ``none`` (the card's thinking-off fields) the reply must
+       carry no reasoning, else the serve ignores the per-request switch.
     3. The arm's own effort, when neither, must not be answered 4xx (only
        acceptance is checked).
     """
     from worlds.llm.structured_json import after_think, parse_structured_json
 
     url = f"{base_url}/chat/completions"
-    message = _probe_message(base_url, model_id, _PROBE_REASONING_EFFORT)
+    arm_effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
+    if arm_effort and not card.takes(arm_effort):
+        raise EndpointDiscoveryError(
+            f"the arm's reasoning_effort={arm_effort} (the config's reasoning_effort, or "
+            f"SEARCH_SAMPLING_REASONING_EFFORT) is not one served model {model_id!r} takes: "
+            f"its card ({card.tokenizer}) takes {'|'.join(card.efforts or ())}, or none "
+            f"for thinking off")
+    probe_effort = card.probe_effort
+    message = _probe_message(base_url, model_id, card, probe_effort)
     if not _reasoning(message):
         raise EndpointDiscoveryError(
             f"POST {url} (model {model_id!r}) answered a strict json_schema "
-            f"request at reasoning_effort={_PROBE_REASONING_EFFORT} with no "
+            f"request at reasoning_effort={probe_effort} with no "
             f"reasoning (message.reasoning_content, message.reasoning, or a "
             f"leading think block in the content): this serve applies the schema's "
             f"grammar from the first token, so Interpret, Ask, the Examiner's "
             f"verdict and the Judge would answer without reasoning. Serve with "
-            f"a reasoning parser that lets the model think first (SGLang 0.5.18: "
-            f"--reasoning-parser inkling)"
+            f"a reasoning parser that lets the model think first (SGLang: "
+            f"--reasoning-parser inkling for Inkling, qwen3 for Qwen3.8-Flash-Next)"
         )
     content = str(message.get("content") or "")
     try:
@@ -357,17 +373,16 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
             f"serve does not hold an answer to its response_format, and Interpret, Ask, the "
             f"Examiner's verdict and the Judge send theirs the same way"
         )
-    if _reasoning(_probe_message(base_url, model_id, "none")):
+    if _reasoning(_probe_message(base_url, model_id, card, "none")):
         raise EndpointDiscoveryError(
-            f"POST {url} (model {model_id!r}) answered a request at reasoning_effort=none "
-            f"with reasoning: the serve ignores the per-request reasoning_effort, and the "
-            f"effort sweep and compaction depend on it. Serve without a default effort that "
-            f"overrides the request's"
+            f"POST {url} (model {model_id!r}) answered a request with thinking off "
+            f"({card.thinking_off}) with reasoning: the serve ignores the per-request "
+            f"{', '.join(card.thinking_off)}, and the effort sweep and compaction depend "
+            f"on it. Serve without a default that overrides the request's"
         )
-    arm_effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
-    if arm_effort and arm_effort not in (_PROBE_REASONING_EFFORT, "none"):
+    if arm_effort and arm_effort not in (probe_effort, "none"):
         try:
-            _probe_message(base_url, model_id, arm_effort)
+            _probe_message(base_url, model_id, card, arm_effort)
         except EndpointDiscoveryError as exc:
             if str(exc).startswith("endpoint unreachable"):
                 raise
@@ -391,7 +406,8 @@ def discover_and_install() -> EndpointSpec:
         sam_url,
         override=parse_override(override) if override else None,
     )
-    probe_reasoning(found.base_url, os.environ.get("LLM_MODEL") or found.model_id)
+    probe_reasoning(found.base_url, os.environ.get("LLM_MODEL") or found.model_id,
+                    _card(found.model_id))
     installed = install_spec(found)
     os.environ["LLM_BASE_URL"] = installed.base_url
     os.environ.setdefault("LLM_MODEL", installed.model_id)

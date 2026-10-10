@@ -17,6 +17,10 @@ import pytest
 
 from worlds.llm.structured_json import parse_structured_json
 
+# Every call samples under the served model's card (``worlds.llm.sampling``).
+pytestmark = pytest.mark.usefixtures("served_spec")
+
+
 _OBJ = {"target_noun": "car", "rough_plan": "find the red car on Mill Road"}
 _JSON = json.dumps(_OBJ)
 

@@ -30,8 +30,8 @@ def test_every_paper_config_resolves_to_the_effort():
         assert run_config.resolve_config(path).mapping["reasoning_effort"] == 0.99, path
 
 
-@pytest.mark.parametrize("override, sent", [(None, "0.99"), ("0.3", "0.3")])
-def test_a_reasoner_request_carries_the_configs_effort_or_the_override(monkeypatch, override, sent):
+@pytest.mark.parametrize("override, sent", [(None, "0.99"), ("0.3", "0.3"), ("xhigh", "xhigh")])
+def test_a_reasoner_request_carries_the_configs_effort_or_the_override(monkeypatch, served_spec, override, sent):
     os.environ.pop("SEARCH_SAMPLING_REASONING_EFFORT", None)
     if override is not None:
         os.environ["SEARCH_SAMPLING_REASONING_EFFORT"] = override

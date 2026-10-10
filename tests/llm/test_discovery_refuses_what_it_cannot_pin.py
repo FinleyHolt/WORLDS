@@ -82,25 +82,32 @@ def test_one_served_model_is_read_with_its_window(serve):
 
 
 @pytest.mark.parametrize("payload, override, refusal", [
-    (_models(("a", 262_144), ("b", 262_144)), None, "serves 2 models"),
-    (_models(("a", None)), None, "reports no max_model_len"),
+    (_models(("inkling-small", 262_144), ("qwen38-flash-next-nvfp4", 262_144)), None, "serves 2 models"),
+    (_models(("inkling-small", None)), None, "reports no max_model_len"),
     ({"data": []}, None, "no served models"),
-    (_models(("a", 262_144), ("b", 262_144)), EndpointOverride("c", 262_144), "pin does not match"),
-    (_models(("a", 262_144)), EndpointOverride("a", 131_072), "reports 262144"),
-    (_models(("a", 8192)), None, "below the 8000-token"),
+    (_models(("inkling-small", 262_144), ("qwen38-flash-next-nvfp4", 262_144)), EndpointOverride("c", 262_144), "pin does not match"),
+    (_models(("inkling-small", 262_144)), EndpointOverride("inkling-small", 131_072), "reports 262144"),
+    (_models(("inkling-small", 8192)), None, "below the 8000-token"),
 ])
 def test_what_discovery_cannot_pin_is_refused(serve, payload, override, refusal):
     with pytest.raises(EndpointDiscoveryError, match=refusal):
         endpoint_spec.discover(serve(payload), override=override)
 
 
+def test_a_served_model_with_no_card_is_refused_naming_the_cards(serve):
+    with pytest.raises(EndpointDiscoveryError, match="has no model card") as refused:
+        endpoint_spec.discover(serve(_models(("qwen3-8b", 262_144))))
+    assert "inkling-small" in str(refused.value)
+    assert "qwen38-flash-next-nvfp4" in str(refused.value)
+
+
 def test_a_pin_names_one_of_several_served_models(serve):
-    url = serve(_models(("a", 262_144), ("b", None)))
-    assert endpoint_spec.discover(url, override=EndpointOverride("b", 65_536)).max_model_len == 65_536
+    url = serve(_models(("inkling-small", 262_144), ("qwen38-flash-next-nvfp4", None)))
+    assert endpoint_spec.discover(url, override=EndpointOverride("qwen38-flash-next-nvfp4", 65_536)).max_model_len == 65_536
 
 
 def test_the_reasoner_endpoint_is_one_url(serve):
-    url = serve(_models(("a", 262_144)))
+    url = serve(_models(("inkling-small", 262_144)))
     with pytest.raises(EndpointDiscoveryError, match="comma-list"):
         endpoint_spec.discover(f"{url},{url}")
 
@@ -111,14 +118,14 @@ def test_the_reasoner_endpoint_is_one_url(serve):
       {"service": "sam3.1", "model_id": "facebook/sam3"}], "different models"),
 ])
 def test_every_sam_replica_is_one_sam_model(serve, health, refusal):
-    url = serve(_models(("a", 262_144)))
+    url = serve(_models(("inkling-small", 262_144)))
     sam = ",".join(serve(h) for h in health)
     with pytest.raises(EndpointDiscoveryError, match=refusal):
         endpoint_spec.discover(url, sam)
 
 
 def test_the_sam_model_is_read_off_every_replica(serve):
-    url = serve(_models(("a", 262_144)))
+    url = serve(_models(("inkling-small", 262_144)))
     health = {"service": "sam3.1", "model_id": "facebook/sam3.1"}
     sam = f"{serve(health)},{serve(health)}"
     assert endpoint_spec.discover(url, sam).sam_model_id == "facebook/sam3.1"
@@ -126,14 +133,14 @@ def test_the_sam_model_is_read_off_every_replica(serve):
 
 @pytest.mark.parametrize("fail_first", [1, 2])
 def test_a_get_the_endpoints_drop_is_tried_three_times(serve, fail_first):
-    url = serve(_models(("a", 262_144)), fail_first)
+    url = serve(_models(("inkling-small", 262_144)), fail_first)
     sam = serve({"service": "sam3.1", "model_id": "facebook/sam3.1"}, fail_first)
     spec = endpoint_spec.discover(url, sam)
-    assert (spec.model_id, spec.sam_model_id) == ("a", "facebook/sam3.1")
+    assert (spec.model_id, spec.sam_model_id) == ("inkling-small", "facebook/sam3.1")
 
 
 def test_an_endpoint_down_for_three_tries_refuses_the_start(serve):
-    url = serve(_models(("a", 262_144)))
+    url = serve(_models(("inkling-small", 262_144)))
     sam = serve({"service": "sam3.1", "model_id": "facebook/sam3.1"}, 3)
     with pytest.raises(EndpointDiscoveryError, match=f"{sam}/health.*503"):
         endpoint_spec.discover(url, sam)

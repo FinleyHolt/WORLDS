@@ -29,6 +29,10 @@ from worlds.search.reasoning.packets import DONE_GRADING_TOOL
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.sws.graph.model import ObjectGraph
 
+# Every call samples under the served model's card (``worlds.llm.sampling``).
+pytestmark = pytest.mark.usefixtures("served_spec")
+
+
 #: What the model sent, and what the history keeps.
 SENT_AND_KEPT = [
     ('{"query": "Timet"', "{}"),                                   # malformed JSON
