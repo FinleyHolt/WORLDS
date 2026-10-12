@@ -46,7 +46,8 @@ and perception runs [SAM 3.1](https://huggingface.co/facebook/sam3.1).
 ## Results
 
 CityNav `test_unseen`, scored on the drone's final pose against the target's
-20 m region within a 200-action budget (Table I of the paper):
+20 m region within a 200-action budget, as reported in the paper (arXiv v1,
+Table I); an updated evaluation with this release is in progress:
 
 | Method | Episodes | SR (%) | OSR (%) | SPL |
 | --- | ---: | ---: | ---: | ---: |
@@ -71,13 +72,13 @@ executor, budget, and episode IDs fixed; both adapted baselines are in
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/results-dark.png">
-    <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) On the same episodes, the Examiner raises success from 44.1% to 50.0%. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+    <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
   </picture>
 </p>
 
-Observation-based verification by the Examiner contributes 5.9 points (149
-episodes succeed only with it, 90 only without it). Going from one Reasoner to
-eight requests 2.5× as many map objects at 0.26 additional sensing stops. At
+Figure as reported in the paper (arXiv v1); an updated evaluation with this
+release is in progress. In the paper's runs, going from one Reasoner to eight
+requests 2.5× as many map objects at 0.26 additional sensing stops. At
 reasoning effort 0.9, WORLDS reaches 46.5% with 9.4% fewer generated tokens
 than adapted GeoNav spends for 27.7%.
 
@@ -189,7 +190,7 @@ and `--tool-call-parser qwen3_coder`. Gemma 4 26B-A4B's arms run with
 `--served-model-name gemma4-26b-a4b-nvfp4`, `--reasoning-parser gemma4` and
 `--tool-call-parser gemma4`.
 
-The paper's runs used:
+The release's settings:
 
 | Setting | Value |
 | --- | --- |
@@ -302,7 +303,8 @@ every number in the paper to the reader and command that derive it.
 
 ### Compute and running a campaign
 
-What each arm spent on the shared 1,000 episodes (Table III of the paper;
+What each arm spent on the shared 1,000 episodes, as reported in the paper
+(arXiv v1, Table III; an updated evaluation with this release is in progress;
 tokens are per-episode means, requests per-episode medians, and worker hours
 the sum of episode wall clocks under parallel serving):
 
@@ -317,7 +319,7 @@ the sum of episode wall clocks under parallel serving):
 | ViSA-inspired | 27.9 | 5.7 | 22.3 | 2 | 149 |
 | GeoNav (adapted) | 27.7 | 33.6 | 42.3 | 13 | 266 |
 
-The full split recorded a median 1.63M prompt tokens and 114 requests per
+In the paper's run, the full split recorded a median 1.63M prompt tokens and 114 requests per
 episode, and 1,936 worker hours; `run_report` takes each over every scored
 episode. It was served by six B300 replicas of the model across two GB300
 nodes.
@@ -378,11 +380,9 @@ the 95% binomial half-width is 1.96·√(p(1 − p)/n): about ±3.1 points at
 n = 1,000 and ±1.3 at n = 5,311, at p ≈ 50%. A paired comparison is
 tighter than two such numbers side by side: `ab_report` pairs two arms
 episode by episode and prints the delta with a seeded percentile-bootstrap
-95% CI and McNemar's exact p. For the Examiner contrast (149 episodes
-succeed only with it, 90 only without), `ab_report output/full
-output/no_examiner` prints `Δ (B - A)=-0.059  95%CI[-0.089,-0.029]` (−5.9
-points, CI −8.9 to −2.9), where differencing two unpaired runs of 1,000
-would give ±4.4.
+95% CI and McNemar's exact p. `ab_report output/full output/no_examiner`
+prints the Examiner contrast that way; differencing two unpaired runs of
+1,000 would give ±4.4.
 
 ## Flying the method
 
