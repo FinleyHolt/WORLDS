@@ -352,7 +352,8 @@ class FlightHarness:
             return Decision("next", tour=self.remaining())
         return self._judge()
 
-    def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
+    def end(self, reason: str = "commit", pose: dict[str, float] | None = None,
+            transit: Callable[[tuple[float, float]], dict[str, float]] | None = None) -> dict:
         """Close the mission and land its row. ``pose`` is where the vehicle
         ended, the row's ``final_pos_xy``: it closes the track and is no
         stop. A mission ended with no commit runs the Judge's forced schema
@@ -362,6 +363,9 @@ class FlightHarness:
         mission no compile gave a tour runs no Judge: its row is the bench's
         pre-flight abort. The row's ``ended_by`` is ``reason``, except that
         ``"commit"`` with no commit noted before the end is ``"no_commit"``.
+        ``transit``, when given, flies the vehicle to a commit the forced
+        Judge makes here and returns the pose it arrives at, which becomes
+        ``final_pos_xy``: the final transit a stop-time commit gets.
         """
         m = self._open()
         sl = m.search_loop
@@ -380,7 +384,9 @@ class FlightHarness:
                 raise
             snap = m.state.belief_snapshot
             if snap.confirmed_target_xy is not None and m.commit is None:
-                self._note_commit(snap)
+                _fid, _name, xy, _path = self._note_commit(snap)
+                if transit is not None:
+                    self._set_pose(transit(xy))
         rec = self._row(snap, reason)
         if lost_judge_path is not None:
             rec["commit_path"] = lost_judge_path

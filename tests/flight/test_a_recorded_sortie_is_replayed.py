@@ -126,3 +126,14 @@ def test_a_stop_the_sortie_never_imaged_ends_the_mission_unimaged(tmp_path, monk
     row = _replay(tmp_path, monkeypatch, on_tiny_bake, track)
     assert row["metrics"]["ended_by"] == "unimaged"
     assert not (row["_attempt"] / "frames.jsonl").exists() and not wire.sam.requests
+
+
+def test_a_commit_the_forced_judge_makes_after_an_unimaged_stop_is_flown_to(tmp_path, monkeypatch, wire, on_tiny_bake):  # noqa: F811
+    """The mission ends unimaged at the stop, the forced Judge commits, and the
+    vehicle makes the final transit a stop-time commit gets: the row's final
+    pose is the committed point, not the unimaged stop."""
+    track = [(1210.0, 1205.0 + i) for i in range(5)]
+    row = _replay(tmp_path, monkeypatch, on_tiny_bake, track)
+    assert row["metrics"]["ended_by"] == "unimaged" and row["commit_fid"]
+    committed = json.loads((row["_attempt"] / "flight" / "commit_decision.json").read_text())["candidate_world_xy"]
+    assert row["final_pos_xy"] == list(committed[row["commit_fid"]]) != list(STOP)

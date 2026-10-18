@@ -40,7 +40,7 @@ class StubHarness:
         self.calls.append(("at_stop", stop_id, pose, frame))
         return Decision("commit", fid="f", name="n", xy=(50.0, 60.0), commit_path="judge")
 
-    def end(self, reason, pose):
+    def end(self, reason, pose, transit=None):
         self.calls.append(("end", reason, pose))
         return {"episode_id": "e", "commit_fid": "f"}
 

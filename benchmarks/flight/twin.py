@@ -118,6 +118,12 @@ def fly_one(
     m = harness.mission
     veh = KinematicVehicle(xy=tuple(entry["start_xy"]), z=float(m.state.altitude_m), speed_mps=speed_mps)
     pending = sorted(taskings)
+
+    def transit(xy: tuple[float, float]) -> dict[str, float]:
+        # A commit the forced Judge makes at the end gets the same final transit a stop-time commit does.
+        veh.fly_to(xy, veh.z, bearing_deg(veh.xy, xy))
+        return veh.pose()
+
     while True:
         while pending and pending[0][0] <= veh.t:
             _t, text = pending.pop(0)
@@ -125,7 +131,7 @@ def fly_one(
             if new is not None:
                 tour = new
         if not tour.stops:
-            return harness.end("no_tour", veh.pose())
+            return harness.end("no_tour", veh.pose(), transit=transit)
         stop = tour.stops[0]
         until = pending[0][0] if pending else None
         if not veh.fly_to(stop.xy, stop.z, stop.heading_deg, until=until):
@@ -143,7 +149,7 @@ def fly_one(
             if not seen["covers"] and seen["offset_m"] > max_offset_m:
                 log.warning("stop %s: no recorded frame covers it and the nearest looked %.1f m off; ending unimaged",
                             stop.stop_id, seen["offset_m"])
-                return harness.end("unimaged", veh.pose())
+                return harness.end("unimaged", veh.pose(), transit=transit)
             with (harness.mission.workdir / "frames.jsonl").open("a") as fh:
                 fh.write(json.dumps({"at": stop.stop_id, **seen}) + "\n")
             corners = seen["corners_xy"]
@@ -158,7 +164,7 @@ def fly_one(
             log.exception("at_stop %s failed; flying on", stop.stop_id)
             tour = harness.remaining()
             if not tour.stops:
-                return harness.end("commit", veh.pose())
+                return harness.end("commit", veh.pose(), transit=transit)
             continue
         if decision.kind in ("next", "tour"):
             tour = decision.tour
