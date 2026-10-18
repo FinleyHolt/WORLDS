@@ -17,9 +17,10 @@ corners where its corner pixels meet flat ground at the block's floor,
 under the solved mount angles, the airframe's roll and pitch and the
 heading. The harness rectifies the frame north-up by the perspective those
 corners give (:func:`~worlds.perception.frame_observation.live_observation`).
-The twin's ``--recording`` serves the frame that looked nearest each stop
-(its image centre met the ground there, the station's ring rule asking
-where a frame looked, not where its camera was), registered first on the
+The twin's ``--recording`` serves, of the frames whose ground footprint
+covers each stop, the one that looked nearest it (its image centre met the
+ground there, asking where a frame looked, not where its camera was), and
+the nearest-looking frame when none covers it, registered first on the
 map's ortho (:class:`~benchmarks.flight.registration.MapOrtho`) as the
 station's corrector registered it: the shift is added to the camera's
 position, and a frame the map refuses takes the shift of the registered
@@ -229,6 +230,20 @@ class Recording:
                                             pitch_deg=-pitch)[:, 2]
             reach = (z - self.floor) / -up if up < 0.0 else math.inf
             self.looks.append((x + b.gnss_bias_e_m + reach * east, y + b.gnss_bias_n_m + reach * north))
+        #: Each frame's ground footprint through the same chain, before registration
+        #: (None for a frame whose corners reach the horizon).
+        from PIL import Image
+
+        w, h = Image.open(io.BytesIO(jpeg_of(self.frames[0][2]))).size
+        fx, fy = w / (2.0 * math.tan(math.radians(b.hfov_deg) / 2.0)), h / (2.0 * math.tan(math.radians(b.vfov_deg) / 2.0))
+        self.footprints = []
+        for _t, _seq, _cdr, x, y, z, heading, roll, pitch in self.frames:
+            try:
+                self.footprints.append(ground_corners(
+                    w, h, fx, fy, b, xy=(x + b.gnss_bias_e_m, y + b.gnss_bias_n_m), agl_m=z - self.floor,
+                    heading_deg=(heading + b.world_yaw_deg) % 360.0, roll_deg=roll, pitch_deg=-pitch))
+            except ValueError:
+                self.footprints.append(None)
         log.info("recording %s: %d of %d frames taken in the air, posed from %d fixes and %d attitudes",
                  path, len(self.frames), taken, len(fixes), len(attitudes))
 
@@ -255,17 +270,19 @@ class Recording:
         return {}
 
     def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], dict]:
-        """The frame whose image centre met the ground nearest ``xy``,
-        registered on the ortho and posed by :func:`posed_frame` at the
+        """Among the frames whose ground footprint covers ``xy`` (or, when
+        none does, among all of them), the one whose image centre met the
+        ground nearest ``xy``, registered on the ortho and posed by :func:`posed_frame` at the
         chain's pose plus the registration's shift: its pixels, its pose,
         and the row ``frames.jsonl`` records (sequence, UTC, attitude, pose,
         corners, registration, and the point it looked at before
         registration, which picked it, with that point's distance from
-        ``xy``). A frame the map refuses takes the shift of the nearest
+        ``xy``, and whether any frame's footprint covered ``xy``). A frame the map refuses takes the shift of the nearest
         registered frame within :data:`NEAREST_S` (``source: nearest``, its
         own refusal under ``measured``), else is served unshifted."""
         b = self.boresight
-        i = min(range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
+        covering = [k for k, c in enumerate(self.footprints) if c is not None and _inside(xy, c)]
+        i = min(covering or range(len(self.frames)), key=lambda k: math.dist(self.looks[k], xy))
         t, seq, cdr, x, y, z, heading, roll, pitch = self.frames[i]
         rgb = _decoded(cdr)
         registration = self._registered(i, rgb)
@@ -281,8 +298,18 @@ class Recording:
         seen = {"seq": seq, "utc": utc, "pose_xy": [pose["x"], pose["y"]], "altitude_m": z, "heading_deg": heading,
                 "roll_deg": roll, "pitch_deg": pitch, "corners_xy": [list(c) for c in corners],
                 "registration": registration, "look_xy": list(self.looks[i]),
-                "offset_m": round(math.dist(self.looks[i], xy), 2)}
+                "offset_m": round(math.dist(self.looks[i], xy), 2), "covers": bool(covering)}
         return rgb, pose, seen
+
+
+def _inside(xy: tuple[float, float], corners: list[tuple[float, float]]) -> bool:
+    """Whether ``xy`` lies inside (or on) the convex footprint ``corners``, either winding."""
+    signs = set()
+    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+        cross = (bx - ax) * (xy[1] - ay) - (by - ay) * (xy[0] - ax)
+        if cross:
+            signs.add(cross > 0)
+    return len(signs) <= 1
 
 
 def _decoded(cdr: bytes) -> np.ndarray:

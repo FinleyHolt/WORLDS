@@ -18,13 +18,13 @@ read them.
 
 ``--recording sensors.mcap`` observes with a recorded sortie's frames
 instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
-frame whose image centre met the ground nearest it, posed through the
+frame covering it whose image centre met the ground nearest it, posed through the
 sortie's ``--boresight`` file (the GNSS bias on the fix, the ground corners
 under the solved mount and the airframe's attitude) and registered on the
 map's ``--ortho`` (:mod:`benchmarks.flight.registration`), through the same
 :meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls;
 each frame served is a row of the mission's ``frames.jsonl``. A stop no frame
-looked within ``--max-offset`` metres of ends the mission there
+covers, and no frame looked within ``--max-offset`` metres of, ends the mission there
 (``ended_by: unimaged``), and the Judge answers on what the stops before it
 saw. Replaying the paper's sortie over the ``stanford_paper`` set with the
 code in this tree::
@@ -57,8 +57,8 @@ from worlds.search.reasoning.errors import BlockAssetError
 
 log = logging.getLogger(__name__)
 
-#: How far a stop may lie from where the nearest recorded frame looked and
-#: still be observed with it: the bench's success ring.
+#: How far a stop no frame covers may lie from where the nearest recorded
+#: frame looked and still be observed with it: the bench's success ring.
 MAX_OFFSET_M = 20.0
 
 
@@ -140,8 +140,8 @@ def fly_one(
         pose = veh.pose()
         if frames is not None:
             frame, pose, seen = frames.nearest(veh.xy)
-            if seen["offset_m"] > max_offset_m:
-                log.warning("stop %s: the nearest recorded frame looked %.1f m off; ending unimaged",
+            if not seen["covers"] and seen["offset_m"] > max_offset_m:
+                log.warning("stop %s: no recorded frame covers it and the nearest looked %.1f m off; ending unimaged",
                             stop.stop_id, seen["offset_m"])
                 return harness.end("unimaged", veh.pose())
             with (harness.mission.workdir / "frames.jsonl").open("a") as fh:
@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ortho", default=None,
                     help="the map's ortho over the bake's bounds, each served frame is registered on")
     ap.add_argument("--max-offset", type=float, default=MAX_OFFSET_M,
-                    help="metres from a stop to where the nearest recorded frame looked, past which the stop is unimaged")
+                    help="metres from a stop no frame covers to where the nearest recorded frame looked, past which the stop is unimaged")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")
     ap.add_argument("--hold", type=float, default=3.0, help="settle at each stop, s")
     args = ap.parse_args(argv)

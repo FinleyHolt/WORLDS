@@ -32,3 +32,15 @@ def test_the_frame_whose_centre_met_the_ground_nearest_the_stop_is_served(block)
     assert seen["seq"] == 6 and (pose["x"], pose["y"]) == pytest.approx((201.0, 111.5))
     assert seen["look_xy"] == pytest.approx([201.0, 111.5 + ahead])
     assert seen["offset_m"] == pytest.approx(abs(111.5 + ahead - STOP[1]), abs=0.01)
+
+
+def test_a_stop_a_frame_covers_is_imaged_though_every_centre_looked_past_the_ring(block):  # noqa: F811
+    """A stop 30 m abeam of the track lies inside the 90-degree frames' footprints
+    though every image centre met the ground at least 30 m from it: it is served
+    (``covers``), and a stop 80 m abeam, outside every footprint, is not."""
+    _write_sortie(block / "sensors.mcap", TRACK, [BLANK] * len(TRACK), msl=AGL)
+    rec = Recording(block / "sensors.mcap", MAP, CAMERA, MapOrtho(block / "ortho.png", MAP))
+    _rgb, _pose, seen = rec.nearest((231.0, 119.5))
+    assert seen["covers"] and seen["offset_m"] >= 30.0
+    _rgb, _pose, seen = rec.nearest((281.0, 119.5))
+    assert not seen["covers"]
