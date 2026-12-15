@@ -51,8 +51,9 @@ The run roots, as the repository README's commands name them:
 | `output/effort/<harness>_<setting>` | a harness's config with `SEARCH_SAMPLING_REASONING_EFFORT=<setting>` | the shared 1,000 |
 
 The shared-1,000 control is the full run read over an arm's episodes
-(`--episodes-of`), never a separate run. The numbers quoted below are the
-paper's (arXiv v1); an updated evaluation with this release is in progress.
+(`--episodes-of`), never a separate run. The numbers and table
+labels below are those of arXiv v1. In arXiv v2, v1's Table III is Table II, and
+v1's Table II is reported in the text.
 
 | Paper number | Command |
 | --- | --- |

@@ -31,56 +31,63 @@ means flying to the garage and looking.
 - **Parallel Reasoners** keep competing groundings of the instruction alive and
   attach yes/no questions to the graph objects that would separate them.
 - **One shared sensing tour** serves every Reasoner's observations (an object
-  and the questions asked of it), its stops chosen as a set cover and ordered
-  as an open path.
+  and the questions asked of it): the minimum-length open path that covers
+  them, with a greedy set cover when the solver finds no solution.
 - A multimodal **Examiner** grades each question against each stop's marked
   frame, and a **Judge** commits a graph object or requests another pass.
 
 The code map, from each paper concept to its module, is
 [`worlds/README.md`](worlds/README.md).
 
-No weights are trained on the benchmark. Every agent role runs the frozen
+No weights are trained on the benchmark. Every agent role runs one
+frozen vision-language model
+([Qwen3.8-Flash-Next](https://huggingface.co/RadixArk/Qwen3.8-Flash-Next-NVFP4),
 [Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
+or [Gemma 4 26B-A4B](https://huggingface.co/nvidia/Gemma-4-26B-A4B-NVFP4)),
 and perception runs [SAM 3.1](https://huggingface.co/facebook/sam3.1).
 
 ## Results
 
 CityNav `test_unseen`, scored on the drone's final pose against the target's
-20 m region within a 200-action budget, as reported in the paper (arXiv v1,
-Table I); an updated evaluation with this release is in progress:
+20 m region within a 200-action budget, as reported in the paper (arXiv v2,
+Table I):
 
 | Method | Episodes | SR (%) | OSR (%) | SPL |
 | --- | ---: | ---: | ---: | ---: |
 | *Published, each method's own inputs and budget* | | | | |
 | GeoNav | | 25.9 | 41.6 | 0.160 |
 | CLOSER-VLN | | 32.0 | 43.5 | 0.213 |
+| SBFNav | | 32.3 | 46.0 | 0.304 |
 | ViSA | | 36.1 | 43.4 | 0.273 |
-| **WORLDS** | 5,311 | **51.8** | **68.6** | **0.445** |
-| *Shared episodes and inputs* | | | | |
-| **WORLDS (control)** | 1,000 | **50.0** | **65.6** | **0.427** |
-| No Examiner | 1,000 | 44.1 | 61.8 | 0.385 |
-| One Reasoner (K = 1) | 1,000 | 46.7 | 62.4 | 0.411 |
-| ViSA-inspired (adapted) | 1,000 | 27.9 | 56.5 | 0.212 |
-| GeoNav (adapted) | 1,000 | 27.7 | 60.7 | 0.163 |
+| GeoReasoner | | 37.8 | 59.6 | 0.279 |
+| **WORLDS (Qwen)** | 5,311 | **67.4** | **79.2** | **0.559** |
+| **WORLDS (Inkling)** | 5,311 | 57.4 | 72.8 | 0.481 |
+| **WORLDS (Gemma)** | 5,311 | 47.6 | 66.7 | 0.396 |
+| *Shared episodes and inputs, Qwen* | | | | |
+| **WORLDS (control)** | 1,000 | **67.7** | **79.3** | **0.555** |
+| No Examiner | 1,000 | 64.7 | 76.2 | 0.538 |
+| One Reasoner (K = 1) | 1,000 | 58.9 | 68.4 | 0.501 |
+| ViSA-inspired (adapted) | 1,000 | 37.6 | 60.8 | 0.286 |
+| GeoNav (adapted) | 1,000 | 28.1 | 66.2 | 0.174 |
 
 WORLDS runs under an OSM-only prior and a high-resolution orthographic
 observation, which differ from the published baselines' native protocols. The
-lower block holds the model, prior, observation backend, perception model,
-executor, budget, and episode IDs fixed; both adapted baselines are in
+lower block holds the model (Qwen), prior, observation backend, perception
+model, executor, budget, and episode IDs fixed; both adapted baselines are in
 [`baselines/`](baselines/README.md).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/results-dark.png">
-    <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+    <img src="assets/results.png" width="100%" alt="Four panels, for Gemma, Inkling, and Qwen. (a) Success at one, two, four, and eight Reasoners on the shared 1,000 episodes: 58.9, 66.0, 66.8, and 69.4% with Qwen; 55.2, 59.7, 58.0, and 58.2% with Inkling; 45.4, 45.4, 48.0, and 47.1% with Gemma. (b) With and without the Examiner: 67.7 and 64.7% with Qwen, 57.3 and 58.7% with Inkling, 45.7 and 44.6% with Gemma. (c) On all 5,311 episodes, 100 and 200 actions: 64.1 and 67.4% with Qwen, 54.7 and 57.4% with Inkling, 45.2 and 47.6% with Gemma. (d) Success against generated tokens per episode: with each model, every WORLDS setting exceeds every baseline setting.">
   </picture>
 </p>
 
-Figure as reported in the paper (arXiv v1); an updated evaluation with this
-release is in progress. In the paper's runs, going from one Reasoner to eight
-requests 2.5× as many map objects at 0.26 additional sensing stops. At
-reasoning effort 0.9, WORLDS reaches 46.5% with 9.4% fewer generated tokens
-than adapted GeoNav spends for 27.7%.
+Figure as reported in the paper (arXiv v2). With Inkling, going from one
+Reasoner to eight requests 2.0× as many map objects at 0.32 additional sensing
+stops. At reasoning effort 0.0, WORLDS with Inkling reaches 44.7% on 18.0k
+generated tokens per episode, against 25.6% on 57.0k for adapted GeoNav at
+effort 0.99.
 
 ### On a quadrotor
 
@@ -304,25 +311,24 @@ every number in the paper to the reader and command that derive it.
 ### Compute and running a campaign
 
 What each arm spent on the shared 1,000 episodes, as reported in the paper
-(arXiv v1, Table III; an updated evaluation with this release is in progress;
-tokens are per-episode means, requests per-episode medians, and worker hours
-the sum of episode wall clocks under parallel serving):
+for Inkling-Small (arXiv v2, Table II gives all three models; tokens are
+per-episode means, requests per-episode medians, and worker hours the sum of
+episode wall clocks under parallel serving):
 
 | Arm | SR (%) | Input tokens (k) | Generated tokens (k) | Requests | Worker hours |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Control | 50.0 | 1,639.7 | 132.6 | 115 | 372 |
-| K = 1 | 46.7 | 587.5 | 50.0 | 45 | 355 |
-| K = 2 | 49.5 | 979.7 | 78.5 | 72 | 424 |
-| K = 4 | 51.4 | 1,687.2 | 131.5 | 118 | 503 |
-| K = 8 | 51.8 | 2,908.1 | 230.8 | 196 | 611 |
-| No Examiner | 44.1 | 1,102.5 | 102.9 | 67 | 145 |
-| ViSA-inspired | 27.9 | 5.7 | 22.3 | 2 | 149 |
-| GeoNav (adapted) | 27.7 | 33.6 | 42.3 | 13 | 266 |
+| Control | 57.3 | 2,036.2 | 159.6 | 129 | 343 |
+| K = 1 | 55.2 | 801.3 | 69.1 | 55 | 303 |
+| K = 2 | 59.7 | 1,260.0 | 106.9 | 85 | 360 |
+| K = 4 | 58.0 | 2,103.0 | 177.0 | 132 | 455 |
+| K = 8 | 58.2 | 3,548.2 | 307.2 | 210.5 | 621 |
+| No Examiner | 58.7 | 1,251.9 | 111.9 | 68 | 272 |
+| ViSA-inspired | 27.0 | 5.8 | 27.1 | 2 | 138 |
+| GeoNav (adapted) | 25.6 | 35.1 | 59.9 | 13 | 302 |
 
-In the paper's run, the full split recorded a median 1.63M prompt tokens and 114 requests per
-episode, and 1,936 worker hours; `run_report` takes each over every scored
-episode. It was served by six B300 replicas of the model across two GB300
-nodes.
+In the paper's Inkling run, the full split recorded a median 1.96M prompt
+tokens and 130 requests per episode, and 2,153 worker hours; `run_report`
+takes each over every scored episode.
 
 `--workers` is how many episodes fly at once, one process each. While an
 episode compiles it keeps one reasoning request in flight per launched
