@@ -357,8 +357,8 @@ def _landmarks_from_rows(rows: list[dict]) -> list[Landmark]:
     return out
 
 
-#: The free call's output cap: the headline arm's output reserve, so a
-#: baseline's reasoning span is bounded the way WORLDS's is.
+#: The free call's output cap, thinking included. WORLDS sends no cap: there
+#: the same number only holds back prompt room for a call's thinking and answer.
 FREE_CALL_MAX_TOKENS = OUTPUT_RESERVE_CAP
 #: The reshaping call only restates an answer; it never reasons.
 RESHAPE_MAX_TOKENS = 4096
